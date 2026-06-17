@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include "http/http.hpp"
+
 constexpr int MAX_EVENTS = 1024;
 constexpr size_t READ_CHUNK = 4096;
 constexpr std::string_view RESPONSE =
@@ -24,12 +26,8 @@ constexpr std::string_view RESPONSE =
 
 
 namespace TuWeb {
-
     // -------------------- Connection --------------------
-    Server::Connection::Connection(int client_fd) : fd(client_fd)
-    {
-        write_buffer.assign(RESPONSE.begin(), RESPONSE.end());
-    }
+    Server::Connection::Connection(int client_fd) : fd(client_fd) {}
 
     // -------------------- Приватные методы сервера --------------------
     void Server::close_connection(Connection* conn) {
@@ -38,6 +36,21 @@ namespace TuWeb {
         epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->fd, nullptr);
         close(conn->fd);
         delete conn;
+    }
+
+    void Server::process(Server::Connection *conn) {
+        std::string_view view(conn->read_buffer.data(),
+                              conn->read_buffer.size());
+        std::string request_headers(view.substr(0, view.find("\r\n\r\n") + 4));
+        Http::Request req = Http::Request::from_bites(request_headers);
+
+        Http::Response resp(Http::StatusCode::OK, "Hello World!!!");
+        resp.set_header("Content-Type", "text/plain");
+        std::string sresp(resp.to_bites());
+        conn->write_buffer.assign(sresp.begin(), sresp.end());
+        std::cout << "[request] fd=" << conn->fd << "\n" << request_headers << std::endl;
+        
+        conn->state = State::WRITING;
     }
 
     int Server::cread(Connection* conn) {
@@ -54,11 +67,8 @@ namespace TuWeb {
                                       conn->read_buffer.size());
                 if (view.find("\r\n\r\n") != std::string_view::npos) {
                     // ----- логирование запроса -----
-                    std::string request_headers(view.substr(0, view.find("\r\n\r\n") + 4));
-                    std::cout << "[request] fd=" << conn->fd << "\n" << request_headers << std::endl;
+                    process(conn);
                     // --------------------------------
-                    
-                    conn->state = State::WRITING;
 
                     // Меняем маску: теперь ждём EPOLLOUT (edge-triggered)
                     epoll_event mod_ev{};
@@ -231,7 +241,7 @@ namespace TuWeb {
                     }
 
                     if (conn->state == State::READING) {
-                        if (cread(conn) != 0) {
+                        if (cread(conn)) {
                             // соединение закрыто внутри cread
                             continue;
                         }

@@ -1,7 +1,9 @@
 # Исходники библиотеки
 add_library(tuweb
+    http/http.cpp
+    http/http.hpp
     server/server.cpp
-    server/server.h   # заголовки можно добавлять для отображения в IDE
+    server/server.hpp   # заголовки можно добавлять для отображения в IDE
 )
 
 # Публичные заголовки находятся в этой же директории

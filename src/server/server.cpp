@@ -1,4 +1,4 @@
-#include "server.h"
+#include "server.hpp"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -116,8 +116,7 @@ namespace TuWeb {
     }
 
     // -------------------- Публичный конструктор --------------------
-    Server::Server(int port)
-        : _listen_fd(-1), _epoll_fd(-1), _port(port)
+    Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port)
     {
         _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
         if (_listen_fd == -1) {

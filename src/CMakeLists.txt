@@ -1,0 +1,17 @@
+# Исходники библиотеки
+add_library(tuweb
+    server/server.cpp
+    server/server.h   # заголовки можно добавлять для отображения в IDE
+)
+
+# Публичные заголовки находятся в этой же директории
+target_include_directories(tuweb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# На Linux дополнительных библиотек не требуется, 
+# но на других системах можно указать:
+if(NOT UNIX)
+    target_link_libraries(tuweb PUBLIC)  # пусто, но можно добавить при необходимости
+endif()
+
+# Строгие предупреждения (опционально)
+target_compile_options(tuweb PRIVATE -Wall -Wextra -pedantic)

@@ -7,20 +7,25 @@
 
 namespace TuWeb {
     namespace Http {
-        struct Method {
-            static constexpr std::string_view GET = "GET";
-            static constexpr std::string_view POST = "POST";
-            static constexpr std::string_view PUT = "PUT";
-            static constexpr std::string_view DELETE = "DELETE";
-            static constexpr std::string_view HEAD = "HEAD";
-            static constexpr std::string_view OPTIONS = "OPTIONS";
-            static constexpr std::string_view PATCH = "PATCH";
-            static constexpr std::string_view CONNECT = "CONNECT";
-            static constexpr std::string_view TRACE = "TRACE";
-            static constexpr std::string_view Unknown = "Unknown";  // на случай нераспознанного метода
+        /**
+         * @brief HTTP-метод запроса.
+         */
+        enum class Method {
+            GET,
+            POST,
+            PUT,
+            DELETE,
+            HEAD,
+            OPTIONS,
+            PATCH,
+            CONNECT,
+            TRACE,
+            Unknown  // на случай нераспознанного метода
         };
 
-        // Статус обработки запроса/соединения
+        /**
+         * @brief Статус обработки запроса/соединения.
+         */
         enum class StatusCode {
             OK = 200,
             Created = 201,
@@ -37,39 +42,74 @@ namespace TuWeb {
             ServiceUnavailable = 503
         };
 
-        // Входящий HTTP-запрос
-        class Request {
-        public:
-            std::string _method;
+        /**
+         * @brief HTTP-контекст запроса и ответа.
+         */
+        class Context
+        {
+        private:
+            Method _method = Method::Unknown;
             std::string _path;
             std::string _version;
             std::map<std::string, std::string> _queries;
             std::map<std::string, std::string> _params;
             std::unordered_map<std::string, std::string> _headers;
-            std::string _body;  // полезная нагрузка (POST/PUT)
-
-            // Получить значение заголовка по имени (безопасно, возвращает пустой view)
-            std::string_view get_header(const std::string& key) const;
-            std::string_view get_query(const std::string& key) const;
-            std::string_view get_param(const std::string& key) const;
-
-            static Request from_bites(std::string bites);
-        };
-
-        // Исходящий HTTP-ответ
-        class Response {
-        private:
-            std::string _version = "HTTP/1.1";
+            std::unordered_map<std::string, std::string> _response_headers;
+            std::string _payload;  // полезная нагрузка (POST/PUT)
+            // Response
             StatusCode _status_code = StatusCode::OK;
-            std::unordered_map<std::string, std::string> _headers;
-            std::string _body;
-
+            std::string _body;  // полезная нагрузка (POST/PUT)
+           
         public:
-            Response() = default;
-            Response(StatusCode code, std::string body = "");
+            /**
+             * @brief Разобрать входящий HTTP-запрос.
+             */
+            Context(std::string bites);
 
+            /**
+             * @brief Получить HTTP-метод запроса.
+             */
+            Method get_method() const;
+            /**
+             * @brief Получить путь запроса без query-строки.
+             */
+            std::string_view get_path() const;
+            /**
+             * @brief Получить тело входящего HTTP-запроса.
+             */
+            std::string_view get_payload() const;
+            /**
+             * @brief Получить значение заголовка по имени.
+             */
+            std::string_view get_header(const std::string& key) const;
+            /**
+             * @brief Получить query-параметр по имени.
+             */
+            std::string_view get_query(const std::string& key) const;
+            /**
+             * @brief Получить path-параметр по имени.
+             */
+            std::string_view get_param(const std::string& key) const;
+            /**
+             * @brief Добавить пустой path-параметр.
+             */
+            void set_param(std::string key, std::string value);
+
+            /**
+             * @brief Установить HTTP-статус ответа.
+             */
             void set_status(StatusCode status);
+            /**
+             * @brief Установить заголовок ответа.
+             */
             void set_header(std::string key, std::string value);
+            /**
+             * @brief Установить тело HTTP-ответа.
+             */
+            void set_body(std::string body);
+            /**
+             * @brief Сериализовать ответ в HTTP-байты.
+             */
             std::string to_bites() const;
         };
 

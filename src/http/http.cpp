@@ -4,7 +4,6 @@
 #include <cctype>
 #include <sstream>
 #include <stdexcept>
-#include <string_view>
 #include <utility>
 
 namespace TuWeb {
@@ -38,12 +37,25 @@ namespace TuWeb {
 
             bool has_header(const std::unordered_map<std::string, std::string>& headers,
                             std::string_view key) {
-                return std::any_of(headers.begin(), headers.end(), [key](const auto& item) {
-                    return same_header_name(item.first, key);
+                return std::any_of(headers.begin(), headers.end(), [key](const auto& header) {
+                    return same_header_name(header.first, key);
                 });
             }
 
-            std::string reason_phrase(StatusCode code) {
+            Method method_from_string(std::string_view method) {
+                if (method == "GET") return Method::GET;
+                if (method == "POST") return Method::POST;
+                if (method == "PUT") return Method::PUT;
+                if (method == "DELETE") return Method::DELETE;
+                if (method == "HEAD") return Method::HEAD;
+                if (method == "OPTIONS") return Method::OPTIONS;
+                if (method == "PATCH") return Method::PATCH;
+                if (method == "CONNECT") return Method::CONNECT;
+                if (method == "TRACE") return Method::TRACE;
+                return Method::Unknown;
+            }
+
+            std::string_view reason_phrase(StatusCode code) {
                 switch (code) {
                     case StatusCode::OK:
                         return "OK";
@@ -106,24 +118,11 @@ namespace TuWeb {
             }
         }
 
-        std::string_view Request::get_header(const std::string& key) const {
-            const auto it = _headers.find(key);
-            return it != _headers.end() ? std::string_view(it->second) : std::string_view{};
-        }
+        /////////////////////////////////////////////////////////////////////
+        // ------------------------- Context ----------------------------- //
+        /////////////////////////////////////////////////////////////////////
 
-        std::string_view Request::get_query(const std::string& key) const {
-            const auto it = _queries.find(key);
-            return it != _queries.end() ? std::string_view(it->second) : std::string_view{};
-        }
-
-        std::string_view Request::get_param(const std::string& key) const {
-            const auto it = _params.find(key);
-            return it != _params.end() ? std::string_view(it->second) : std::string_view{};
-        }
-
-        Request Request::from_bites(std::string bites) {
-            Request request;
-
+        Context::Context(std::string bites) {
             std::size_t header_end = bites.find("\r\n\r\n");
             std::size_t separator_size = 4;
             if (header_end == std::string::npos) {
@@ -136,7 +135,7 @@ namespace TuWeb {
             }
 
             const std::string headers = bites.substr(0, header_end);
-            request._body = bites.substr(header_end + separator_size);
+            _payload = bites.substr(header_end + separator_size);
 
             std::istringstream stream(headers);
             std::string line;
@@ -145,19 +144,22 @@ namespace TuWeb {
             }
             remove_trailing_cr(line);
 
+            std::string method;
             std::string target;
             std::istringstream request_line(line);
-            request_line >> request._method >> target >> request._version;
-            if (request._method.empty() || target.empty() || request._version.empty()) {
+            request_line >> method >> target >> _version;
+            if (method.empty() || target.empty() || _version.empty()) {
                 throw std::invalid_argument("invalid HTTP request line");
             }
 
+            _method = method_from_string(method);
+
             const std::size_t query_begin = target.find('?');
             if (query_begin == std::string::npos) {
-                request._path = target;
+                _path = target;
             } else {
-                request._path = target.substr(0, query_begin);
-                parse_query_string(std::string_view(target).substr(query_begin + 1), request._queries);
+                _path = target.substr(0, query_begin);
+                parse_query_string(std::string_view(target).substr(query_begin + 1), _queries);
             }
 
             while (std::getline(stream, line)) {
@@ -171,43 +173,84 @@ namespace TuWeb {
                     continue;
                 }
 
-                request._headers[trim(std::string_view(line).substr(0, colon))] =
+                _headers[trim(std::string_view(line).substr(0, colon))] =
                     trim(std::string_view(line).substr(colon + 1));
             }
-
-            return request;
         }
 
-        void Response::set_status(StatusCode status) {
+        Method Context::get_method() const {
+            return _method;
+        }
+
+        std::string_view Context::get_path() const {
+            return _path;
+        }
+
+        std::string_view Context::get_payload() const {
+            return _payload;
+        }
+
+        std::string_view Context::get_header(const std::string& key) const {
+            const auto it = _headers.find(key);
+            if (it != _headers.end()) {
+                return it->second;
+            }
+
+            for (const auto& header : _headers) {
+                if (same_header_name(header.first, key)) {
+                    return header.second;
+                }
+            }
+
+            return {};
+        }
+
+        std::string_view Context::get_query(const std::string& key) const {
+            const auto it = _queries.find(key);
+            return it != _queries.end() ? std::string_view(it->second) : std::string_view{};
+        }
+
+        std::string_view Context::get_param(const std::string& key) const {
+            const auto it = _params.find(key);
+            return it != _params.end() ? std::string_view(it->second) : std::string_view{};
+        }
+
+        void Context::set_param(std::string key, std::string value) {
+            if (key.empty()) {
+                return;
+            }
+            _params[std::move(key)] = std::move(value);
+        }
+
+        void Context::set_status(StatusCode status) {
             _status_code = status;
         }
 
-        void Response::set_header(std::string key, std::string value) {
-            if (key.empty() || value.empty()) return;
-            _headers[key] = value;
+        void Context::set_header(std::string key, std::string value) {
+            if (!key.empty()) {
+                _response_headers[std::move(key)] = std::move(value);
+            }
         }
 
-        Response::Response(StatusCode code, std::string body)
-            : _version("HTTP/1.1"),
-              _status_code(code),
-              _body(std::move(body)) {}
+        void Context::set_body(std::string body) {
+            _body = std::move(body);
+        }
 
-        std::string Response::to_bites() const {
+        std::string Context::to_bites() const {
             std::ostringstream stream;
             stream << (_version.empty() ? "HTTP/1.1" : _version) << ' '
                    << static_cast<int>(_status_code) << ' '
                    << reason_phrase(_status_code) << "\r\n";
 
-            for (const auto& header : _headers) {
+            for (const auto& header : _response_headers) {
                 stream << header.first << ": " << header.second << "\r\n";
             }
 
-            if (!has_header(_headers, "Content-Length")) {
+            if (!has_header(_response_headers, "Content-Length")) {
                 stream << "Content-Length: " << _body.size() << "\r\n";
             }
 
             stream << "\r\n" << _body;
-            
             return stream.str();
         }
     }

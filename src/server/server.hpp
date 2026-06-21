@@ -1,5 +1,6 @@
 #pragma once
 
+#include "http/router.hpp"
 #include <vector>
 
 namespace TuWeb {
@@ -11,6 +12,8 @@ namespace TuWeb {
         int _listen_fd;
 
         int _port;
+
+        Http::Router _router;
 
         // Состояние обработки клиентского соединения
         enum class State {
@@ -41,6 +44,7 @@ namespace TuWeb {
         Server(int port);
 
         int run();
+        Http::Router& setup_routing();
 
         ~Server();
     };

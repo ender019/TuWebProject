@@ -13,21 +13,22 @@
 #include <vector>
 
 #include "http/http.hpp"
+#include "http/router.hpp"
 
 constexpr int MAX_EVENTS = 1024;
 constexpr size_t READ_CHUNK = 4096;
-constexpr std::string_view RESPONSE =
-    "HTTP/1.1 200 OK\r\n"
-    "Content-Length: 13\r\n"
-    "Content-Type: text/plain\r\n"
-    "Connection: close\r\n"
-    "\r\n"
-    "Hello, World!";
 
 
 namespace TuWeb {
-    // -------------------- Connection --------------------
+    ////////////////////////////////////////////////////////////////////
+    // ----------------------- Connection---------------------------- //
+    ////////////////////////////////////////////////////////////////////
+
     Server::Connection::Connection(int client_fd) : fd(client_fd) {}
+
+    ////////////////////////////////////////////////////////////////////
+    // ------------------------- Server ----------------------------- //
+    ////////////////////////////////////////////////////////////////////
 
     // -------------------- Приватные методы сервера --------------------
     void Server::close_connection(Connection* conn) {
@@ -42,11 +43,10 @@ namespace TuWeb {
         std::string_view view(conn->read_buffer.data(),
                               conn->read_buffer.size());
         std::string request_headers(view.substr(0, view.find("\r\n\r\n") + 4));
-        Http::Request req = Http::Request::from_bites(request_headers);
+        Http::Context context(request_headers);
+        _router.handle(context);
 
-        Http::Response resp(Http::StatusCode::OK, "Hello World!!!");
-        resp.set_header("Content-Type", "text/plain");
-        std::string sresp(resp.to_bites());
+        std::string sresp(context.response_to_bites());
         conn->write_buffer.assign(sresp.begin(), sresp.end());
         std::cout << "[request] fd=" << conn->fd << "\n" << request_headers << std::endl;
         
@@ -124,9 +124,9 @@ namespace TuWeb {
             close_connection(conn);
         }
     }
-
     // -------------------- Публичный конструктор --------------------
-    Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port)
+    Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
+                               _router(Http::Router())
     {
         _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
         if (_listen_fd == -1) {
@@ -181,6 +181,11 @@ namespace TuWeb {
             return;
         }
     }
+
+    Http::Router& Server::setup_routing() {
+        return _router;
+    }
+
 
     // -------------------- Главный цикл --------------------
     int Server::run() {

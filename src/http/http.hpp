@@ -110,7 +110,7 @@ namespace TuWeb {
             /**
              * @brief Сериализовать ответ в HTTP-байты.
              */
-            std::string to_bites() const;
+            std::string response_to_bites() const;
         };
 
     } // namespace Core

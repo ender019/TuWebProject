@@ -236,7 +236,7 @@ namespace TuWeb {
             _body = std::move(body);
         }
 
-        std::string Context::to_bites() const {
+        std::string Context::response_to_bites() const {
             std::ostringstream stream;
             stream << (_version.empty() ? "HTTP/1.1" : _version) << ' '
                    << static_cast<int>(_status_code) << ' '

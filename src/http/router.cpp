@@ -57,6 +57,12 @@ namespace TuWeb {
                 return key;
             }
 
+            void set_error_response(Context& context, StatusCode status, std::string body) {
+                context.set_status(status);
+                context.set_header("Content-Type", "application/json");
+                context.set_body(std::move(body));
+            }
+
         }
 
         ////////////////////////////////////////////////////////////////////
@@ -137,12 +143,14 @@ namespace TuWeb {
                 }
 
                 if (!node->param) {
+                    set_error_response(context, StatusCode::NotFound, "Path not found");
                     return;
                 }
 
                 params[*node->param] = std::string(segment);
                 const auto param = node->bor.find(param_key(*node->param));
                 if (param == node->bor.end()) {
+                    set_error_response(context, StatusCode::NotFound, "Path not found");
                     return;
                 }
                 node = &param->second;
@@ -150,6 +158,7 @@ namespace TuWeb {
 
             const auto handler = node->handle.find(context.get_method());
             if (handler == node->handle.end()) {
+                set_error_response(context, StatusCode::MethodNotAllowed, "Method not allowed");
                 return;
             }
 
@@ -157,7 +166,21 @@ namespace TuWeb {
                 context.set_param(param.first, param.second);
             }
 
-            handler->second(context);
+            try {
+                handler->second(context);
+            } catch (const std::exception& e) {
+                set_error_response(
+                    context,
+                    StatusCode::InternalServerError,
+                    std::string("Handler error: ") + e.what()
+                );
+            } catch (...) {
+                set_error_response(
+                    context,
+                    StatusCode::InternalServerError,
+                    "Unknown handler error"
+                );
+            }
         }
 
         ////////////////////////////////////////////////////////////////////

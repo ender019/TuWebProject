@@ -7,29 +7,132 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <iostream>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "http/http.hpp"
+#include "http/router.hpp"
+
 constexpr int MAX_EVENTS = 1024;
 constexpr size_t READ_CHUNK = 4096;
-constexpr std::string_view RESPONSE =
-    "HTTP/1.1 200 OK\r\n"
-    "Content-Length: 13\r\n"
-    "Content-Type: text/plain\r\n"
-    "Connection: close\r\n"
-    "\r\n"
-    "Hello, World!";
+
+namespace {
+    std::string_view trim(std::string_view value) {
+        while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) {
+            value.remove_prefix(1);
+        }
+
+        while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) {
+            value.remove_suffix(1);
+        }
+
+        return value;
+    }
+
+    bool same_header_name(std::string_view left, std::string_view right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+
+        return std::equal(left.begin(), left.end(), right.begin(), [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) ==
+                   std::tolower(static_cast<unsigned char>(b));
+        });
+    }
+
+    std::optional<size_t> parse_content_length(std::string_view headers) {
+        while (!headers.empty()) {
+            const size_t line_end = headers.find("\r\n");
+            const std::string_view line = headers.substr(
+                0,
+                line_end == std::string_view::npos ? headers.size() : line_end
+            );
+
+            const size_t colon = line.find(':');
+            if (colon != std::string_view::npos &&
+                same_header_name(trim(line.substr(0, colon)), "Content-Length")) {
+                const std::string value(trim(line.substr(colon + 1)));
+                if (value.empty()) {
+                    throw std::invalid_argument("empty Content-Length");
+                }
+
+                size_t parsed = 0;
+                size_t consumed = 0;
+                parsed = std::stoull(value, &consumed);
+                if (consumed != value.size()) {
+                    throw std::invalid_argument("invalid Content-Length");
+                }
+
+                return parsed;
+            }
+
+            if (line_end == std::string_view::npos) {
+                break;
+            }
+            headers.remove_prefix(line_end + 2);
+        }
+
+        return std::nullopt;
+    }
+
+    std::optional<size_t> complete_request_size(std::string_view request) {
+        const size_t header_end = request.find("\r\n\r\n");
+        if (header_end == std::string_view::npos) {
+            return std::nullopt;
+        }
+
+        const size_t header_size = header_end + 4;
+        const std::string_view headers = request.substr(0, header_end);
+        const size_t body_size = parse_content_length(headers).value_or(0);
+        if (body_size > std::numeric_limits<size_t>::max() - header_size) {
+            throw std::invalid_argument("Content-Length is too large");
+        }
+        const size_t request_size = header_size + body_size;
+
+        if (request.size() < request_size) {
+            return std::nullopt;
+        }
+
+        return request_size;
+    }
+
+    std::string error_response(TuWeb::Http::StatusCode status, std::string_view body) {
+        std::string reason = "Bad Request";
+        if (status == TuWeb::Http::StatusCode::InternalServerError) {
+            reason = "Internal Server Error";
+        }
+
+        std::string response = "HTTP/1.1 ";
+        response += std::to_string(static_cast<int>(status));
+        response += ' ';
+        response += reason;
+        response += "\r\nContent-Type: text/plain\r\nContent-Length: ";
+        response += std::to_string(body.size());
+        response += "\r\nConnection: close\r\n\r\n";
+        response += body;
+        return response;
+    }
+}
 
 
 namespace TuWeb {
+    ////////////////////////////////////////////////////////////////////
+    // ----------------------- Connection---------------------------- //
+    ////////////////////////////////////////////////////////////////////
 
-    // -------------------- Connection --------------------
-    Server::Connection::Connection(int client_fd) : fd(client_fd)
-    {
-        write_buffer.assign(RESPONSE.begin(), RESPONSE.end());
-    }
+    Server::Connection::Connection(int client_fd) : fd(client_fd) {}
+
+    ////////////////////////////////////////////////////////////////////
+    // ------------------------- Server ----------------------------- //
+    ////////////////////////////////////////////////////////////////////
 
     // -------------------- Приватные методы сервера --------------------
     void Server::close_connection(Connection* conn) {
@@ -38,6 +141,32 @@ namespace TuWeb {
         epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->fd, nullptr);
         close(conn->fd);
         delete conn;
+    }
+
+    void Server::process(Server::Connection *conn, size_t request_size) {
+        std::string_view view(conn->read_buffer.data(),
+                              conn->read_buffer.size());
+        std::string request_data(view.substr(0, request_size));
+        std::string sresp;
+
+        try {
+            Http::Context context(request_data);
+            _router.handle(context);
+            sresp = context.response_to_bites();
+        } catch (const std::exception& e) {
+            std::cerr << "[error] bad request fd=" << conn->fd << ": " << e.what() << std::endl;
+            sresp = error_response(Http::StatusCode::BadRequest, "Bad Request");
+        } catch (...) {
+            std::cerr << "[error] bad request fd=" << conn->fd << ": unknown parser error" << std::endl;
+            sresp = error_response(Http::StatusCode::BadRequest, "Bad Request");
+        }
+
+        conn->write_buffer.assign(sresp.begin(), sresp.end());
+        std::cout << "[request] fd=" << conn->fd << "\n"
+                  << request_data.substr(0, request_data.find("\r\n\r\n") + 4)
+                  << std::endl;
+        
+        conn->state = State::WRITING;
     }
 
     int Server::cread(Connection* conn) {
@@ -52,29 +181,38 @@ namespace TuWeb {
                 conn->read_buffer.resize(old_size + n);
                 std::string_view view(conn->read_buffer.data(),
                                       conn->read_buffer.size());
-                if (view.find("\r\n\r\n") != std::string_view::npos) {
-                    // ----- логирование запроса -----
-                    std::string request_headers(view.substr(0, view.find("\r\n\r\n") + 4));
-                    std::cout << "[request] fd=" << conn->fd << "\n" << request_headers << std::endl;
-                    // --------------------------------
-                    
-                    conn->state = State::WRITING;
-
-                    // Меняем маску: теперь ждём EPOLLOUT (edge-triggered)
-                    epoll_event mod_ev{};
-                    mod_ev.events = EPOLLOUT | EPOLLET;
-                    mod_ev.data.ptr = conn;
-                    if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->fd, &mod_ev) == -1) {
-                        std::perror("epoll_ctl: mod to write");
-                        close_connection(conn);
-                        return 1;  // соединение закрыто
+                try {
+                    const auto request_size = complete_request_size(view);
+                    if (!request_size) {
+                        continue;
                     }
-                    break;  // выходим из цикла чтения
+
+                    process(conn, *request_size);
+                } catch (const std::exception& e) {
+                    std::cerr << "[error] invalid request framing fd=" << conn->fd
+                              << ": " << e.what() << std::endl;
+                    const std::string sresp =
+                        error_response(Http::StatusCode::BadRequest, "Bad Request");
+                    conn->write_buffer.assign(sresp.begin(), sresp.end());
+                    conn->state = State::WRITING;
                 }
+
+                // Меняем маску: теперь ждём EPOLLOUT (edge-triggered)
+                epoll_event mod_ev{};
+                mod_ev.events = EPOLLOUT | EPOLLET;
+                mod_ev.data.ptr = conn;
+                if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->fd, &mod_ev) == -1) {
+                    std::perror("epoll_ctl: mod to write");
+                    close_connection(conn);
+                    return 1;  // соединение закрыто
+                }
+                break;  // выходим из цикла чтения
             } else if (n == 0) {
+                conn->read_buffer.resize(old_size);
                 eof = true;
                 break;
             } else { // n == -1
+                conn->read_buffer.resize(old_size);
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     break;  // данных пока нет
                 }
@@ -114,9 +252,9 @@ namespace TuWeb {
             close_connection(conn);
         }
     }
-
     // -------------------- Публичный конструктор --------------------
-    Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port)
+    Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
+                               _router(Http::Router())
     {
         _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
         if (_listen_fd == -1) {
@@ -171,6 +309,11 @@ namespace TuWeb {
             return;
         }
     }
+
+    Http::Router& Server::setup_routing() {
+        return _router;
+    }
+
 
     // -------------------- Главный цикл --------------------
     int Server::run() {
@@ -231,7 +374,7 @@ namespace TuWeb {
                     }
 
                     if (conn->state == State::READING) {
-                        if (cread(conn) != 0) {
+                        if (cread(conn)) {
                             // соединение закрыто внутри cread
                             continue;
                         }

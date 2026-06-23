@@ -2,6 +2,8 @@
 add_library(tuweb
     http/http.cpp
     http/http.hpp
+    http/router.cpp
+    http/router.hpp
     server/server.cpp
     server/server.hpp   # заголовки можно добавлять для отображения в IDE
 )

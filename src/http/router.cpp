@@ -100,7 +100,7 @@ namespace TuWeb {
                 node = &it->second;
             }
 
-            node->handle[method] = func;
+            node->handle[method] = HandleBlock{func, {}};
         }
 
         RouterGroup Router::group(std::string base_path) {
@@ -167,7 +167,11 @@ namespace TuWeb {
             }
 
             try {
-                handler->second(context);
+                auto func = handler->second.handler;
+                for (auto mv : handler->second.middlewares) {
+                    func = mv(func);
+                }
+                func(context);
             } catch (const std::exception& e) {
                 set_error_response(
                     context,
@@ -189,6 +193,9 @@ namespace TuWeb {
 
         RouterGroup::RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params)
             : _root(root), _base_params(std::move(base_params)) {}
+
+        RouterGroup::RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params, std::vector<Middleware> middlewares)
+            : _root(root), _middlewares(middlewares), _base_params(std::move(base_params)) {}
 
         RouterGroup::RouterGroup() : _root(nullptr) {}
 
@@ -224,7 +231,11 @@ namespace TuWeb {
                 node = &it->second;
             }
 
-            node->handle[method] = func;
+            node->handle[method] = Router::HandleBlock{ func, _middlewares };
+        }
+
+        void RouterGroup::add_middleware(Middleware mv) {
+            _middlewares.push_back(mv);
         }
 
         RouterGroup RouterGroup::group(std::string base_path) {
@@ -252,7 +263,7 @@ namespace TuWeb {
                 node = &it->second;
             }
 
-            return RouterGroup(node, std::move(params));
+            return RouterGroup(node, std::move(params), _middlewares);
         }
     }
 }

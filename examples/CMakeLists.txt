@@ -17,3 +17,9 @@ add_executable(route_group
 )
 
 target_link_libraries(route_group PRIVATE tuweb)
+
+add_executable(middleware
+    middleware.cpp
+)
+
+target_link_libraries(middleware PRIVATE tuweb)

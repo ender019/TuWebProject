@@ -35,7 +35,7 @@ namespace TuWeb {
 
         // Удаление клиента из epoll, закрытие сокета и освобождение памяти
         void close_connection(Connection* conn);
-        void process(Server::Connection *conn);
+        void process(Server::Connection *conn, size_t request_size);
 
         void cwrite(Connection *conn);
         int cread(Connection *conn);
@@ -49,4 +49,3 @@ namespace TuWeb {
         ~Server();
     };
 }
-

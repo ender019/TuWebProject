@@ -23,3 +23,9 @@ add_executable(middleware
 )
 
 target_link_libraries(middleware PRIVATE tuweb)
+
+add_executable(request_body
+    request_body.cpp
+)
+
+target_link_libraries(request_body PRIVATE tuweb)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/threadpool.hpp"
 #include "http/router.hpp"
 #include <cstddef>
 #include <vector>
@@ -18,6 +19,7 @@ namespace TuWeb {
         int _port;
 
         Http::Router _router;
+        Core::ThreadPool _tp;
 
         /**
          * @brief Состояние обработки клиентского соединения.

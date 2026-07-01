@@ -187,7 +187,8 @@ namespace TuWeb {
                         continue;
                     }
 
-                    process(conn, *request_size);
+                    // process(conn, *request_size);
+                    _tp.add_task(std::bind(&Server::process, this, conn, *request_size));
                 } catch (const std::exception& e) {
                     std::cerr << "[error] invalid request framing fd=" << conn->fd
                               << ": " << e.what() << std::endl;
@@ -254,7 +255,7 @@ namespace TuWeb {
     }
     // -------------------- Публичный конструктор --------------------
     Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
-                               _router(Http::Router())
+                               _router(Http::Router()),  _tp(0)
     {
         _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
         if (_listen_fd == -1) {
@@ -308,6 +309,8 @@ namespace TuWeb {
             _listen_fd = -1;
             return;
         }
+
+        _tp.start();
     }
 
     Http::Router& Server::setup_routing() {
@@ -391,6 +394,7 @@ namespace TuWeb {
 
     Server::~Server() {
         std::cout << "[info] Server shut down" << std::endl;
+        _tp.stop();
         if (_listen_fd != -1) close(_listen_fd);
         if (_epoll_fd != -1) close(_epoll_fd);
     }

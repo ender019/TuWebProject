@@ -1,5 +1,7 @@
 # Исходники библиотеки
 add_library(tuweb
+    core/threadpool.cpp
+    core/threadpool.hpp
     http/http.cpp
     http/http.hpp
     http/router.cpp

@@ -1,12 +1,26 @@
 #pragma once
 
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <string_view>
 
 namespace TuWeb {
     namespace Http {
+        /**
+         * @brief Supported HTTP protocol versions.
+         *
+         * This enumeration represents the HTTP protocol version used by
+         * requests and responses.
+         */
+        enum class Version {
+            HTTP_1_0, // HTTP/1.0
+            HTTP_1_1, // HTTP/1.1
+            HTTP_2_0  // HTTP/2.0
+        };
+
         /**
          * @brief HTTP-метод запроса.
          */
@@ -59,6 +73,8 @@ namespace TuWeb {
             // Response
             StatusCode _status_code = StatusCode::OK;
             std::string _body;  // полезная нагрузка (POST/PUT)
+
+            std::optional<std::exception> _error;
            
         public:
             /**
@@ -66,23 +82,23 @@ namespace TuWeb {
              * @param bites Сырые байты HTTP-запроса.
              * @throws std::invalid_argument Если запрос имеет некорректный формат.
              */
-            Context(std::string bites);
+            Context(std::string bites) noexcept;
 
             /**
              * @brief Получить HTTP-метод запроса.
              * @return Метод запроса или Method::Unknown.
              */
-            Method get_method() const;
+            Method get_method() const noexcept;
             /**
              * @brief Получить путь запроса без query-строки.
              * @return Путь запроса.
              */
-            std::string_view get_path() const;
+            std::string_view get_path() const noexcept;
             /**
              * @brief Получить тело входящего HTTP-запроса.
              * @return Тело запроса.
              */
-            std::string_view get_payload() const;
+            std::string_view get_payload() const noexcept;
             /**
              * @brief Получить значение заголовка по имени.
              * @param key Имя заголовка.
@@ -106,19 +122,19 @@ namespace TuWeb {
              * @param key Имя параметра.
              * @param value Значение параметра.
              */
-            void set_param(std::string key, std::string value);
+            void set_param(std::string key, std::string value) noexcept;
 
             /**
              * @brief Установить HTTP-статус ответа.
              * @param status Статус ответа.
              */
-            void set_status(StatusCode status);
+            void set_status(StatusCode status) noexcept;
             /**
              * @brief Установить заголовок ответа.
              * @param key Имя заголовка.
              * @param value Значение заголовка.
              */
-            void set_header(std::string key, std::string value);
+            void set_header(std::string key, std::string value) noexcept;
             /**
              * @brief Установить тело HTTP-ответа.
              * @param body Тело ответа.
@@ -129,6 +145,9 @@ namespace TuWeb {
              * @return Сырые байты HTTP-ответа.
              */
             std::string response_to_bites() const;
+
+            bool has_error() const noexcept;
+            std::exception error() const noexcept;
         };
 
     } // namespace Core

@@ -11,8 +11,6 @@
 namespace TuWeb {
     namespace Http {
         namespace {
-            using PathParams = std::unordered_map<std::string, std::string>;
-
             std::vector<std::string_view> split_path(std::string_view path) {
                 std::vector<std::string_view> segments;
                 std::size_t begin = 0;
@@ -131,9 +129,9 @@ namespace TuWeb {
             return RouterGroup(node, std::move(params));
         }
 
-        void Router::handle(Context& context) const {
+        void Router::handle(Context& context) const noexcept {
             const Node* node = &_root;
-            PathParams params;
+            std::unordered_map<std::string, std::string> params;
 
             for (std::string_view segment : split_path(context.get_path())) {
                 const auto exact = node->bor.find(segment);
@@ -191,13 +189,11 @@ namespace TuWeb {
         // ----------------------- RouterGroup --------------------------- //
         ////////////////////////////////////////////////////////////////////
 
-        RouterGroup::RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params)
+        RouterGroup::RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params) noexcept
             : _root(root), _base_params(std::move(base_params)) {}
 
-        RouterGroup::RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params, std::vector<Middleware> middlewares)
+        RouterGroup::RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params, std::vector<Middleware> middlewares) noexcept
             : _root(root), _middlewares(middlewares), _base_params(std::move(base_params)) {}
-
-        RouterGroup::RouterGroup() : _root(nullptr) {}
 
         void RouterGroup::add_handler(Method method, std::string_view path, Handler func) {
             if (_root == nullptr) {
@@ -234,11 +230,11 @@ namespace TuWeb {
             node->handle[method] = Router::HandleBlock{ func, _middlewares };
         }
 
-        void RouterGroup::add_middleware(Middleware mv) {
+        void RouterGroup::add_middleware(Middleware mv) noexcept {
             _middlewares.push_back(mv);
         }
 
-        RouterGroup RouterGroup::group(std::string base_path) {
+        RouterGroup RouterGroup::group(std::string base_path) const {
             std::unordered_set<std::string> params(_base_params);
             Router::Node* node = _root;
 

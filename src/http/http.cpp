@@ -122,7 +122,7 @@ namespace TuWeb {
         // ------------------------- Context ----------------------------- //
         /////////////////////////////////////////////////////////////////////
 
-        Context::Context(std::string bites) {
+        Context::Context(std::string bites) noexcept {
             std::size_t header_end = bites.find("\r\n\r\n");
             std::size_t separator_size = 4;
             if (header_end == std::string::npos) {
@@ -131,7 +131,9 @@ namespace TuWeb {
             }
 
             if (header_end == std::string::npos) {
-                throw std::invalid_argument("HTTP request does not contain header terminator");
+                _status_code = StatusCode::BadRequest;
+                _error = std::invalid_argument("HTTP request does not contain header terminator");
+                return;
             }
 
             const std::string headers = bites.substr(0, header_end);
@@ -140,7 +142,9 @@ namespace TuWeb {
             std::istringstream stream(headers);
             std::string line;
             if (!std::getline(stream, line)) {
-                throw std::invalid_argument("HTTP request is empty");
+                _status_code = StatusCode::BadRequest;
+                _error = std::invalid_argument("HTTP request is empty");
+                return;
             }
             remove_trailing_cr(line);
 
@@ -149,7 +153,9 @@ namespace TuWeb {
             std::istringstream request_line(line);
             request_line >> method >> target >> _version;
             if (method.empty() || target.empty() || _version.empty()) {
-                throw std::invalid_argument("invalid HTTP request line");
+                _status_code = StatusCode::BadRequest;
+                _error = std::invalid_argument("invalid HTTP request line");
+                return;
             }
 
             _method = method_from_string(method);
@@ -178,15 +184,15 @@ namespace TuWeb {
             }
         }
 
-        Method Context::get_method() const {
+        Method Context::get_method() const noexcept {
             return _method;
         }
 
-        std::string_view Context::get_path() const {
+        std::string_view Context::get_path() const noexcept{
             return _path;
         }
 
-        std::string_view Context::get_payload() const {
+        std::string_view Context::get_payload() const noexcept {
             return _payload;
         }
 
@@ -215,18 +221,18 @@ namespace TuWeb {
             return it != _params.end() ? std::string_view(it->second) : std::string_view{};
         }
 
-        void Context::set_param(std::string key, std::string value) {
+        void Context::set_param(std::string key, std::string value) noexcept {
             if (key.empty()) {
                 return;
             }
             _params[std::move(key)] = std::move(value);
         }
 
-        void Context::set_status(StatusCode status) {
+        void Context::set_status(StatusCode status) noexcept {
             _status_code = status;
         }
 
-        void Context::set_header(std::string key, std::string value) {
+        void Context::set_header(std::string key, std::string value) noexcept {
             if (!key.empty()) {
                 _response_headers[std::move(key)] = std::move(value);
             }
@@ -237,21 +243,44 @@ namespace TuWeb {
         }
 
         std::string Context::response_to_bites() const {
-            std::ostringstream stream;
-            stream << (_version.empty() ? "HTTP/1.1" : _version) << ' '
-                   << static_cast<int>(_status_code) << ' '
-                   << reason_phrase(_status_code) << "\r\n";
+            const StatusCode status = ((_error && _status_code <= StatusCode::BadRequest)
+                    ? StatusCode::InternalServerError : _status_code);
+            const std::string_view body =
+                (_error ? std::string_view(_error->what()) : std::string_view(_body));
+            const std::string_view version =
+                (_version == "HTTP/1.0" || _version == "HTTP/1.1")
+                    ? std::string_view(_version)
+                    : std::string_view("HTTP/1.1");
 
+            std::ostringstream stream;
+            stream << version << ' '
+                   << static_cast<int>(status) << ' '
+                   << reason_phrase(status) << "\r\n";
+
+            // Content-Length считается при сериализации, чтобы он всегда совпадал с телом.
             for (const auto& header : _response_headers) {
+                if (same_header_name(header.first, "Content-Length")) {
+                    continue;
+                }
                 stream << header.first << ": " << header.second << "\r\n";
             }
 
-            if (!has_header(_response_headers, "Content-Length")) {
-                stream << "Content-Length: " << _body.size() << "\r\n";
+            if (!has_header(_response_headers, "Connection")) {
+                stream << "Connection: close\r\n";
             }
 
-            stream << "\r\n" << _body;
+            stream << "Content-Length: " << body.size() << "\r\n";
+            stream << "\r\n" << body;
             return stream.str();
+        }
+
+        bool Context::has_error() const noexcept {
+            return _error.has_value();
+        }
+
+        std::exception Context::error() const noexcept {
+            if (!_error) return std::logic_error("No error");
+            return *_error;
         }
     }
 }

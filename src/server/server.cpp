@@ -149,18 +149,12 @@ namespace TuWeb {
         std::string request_data(view.substr(0, request_size));
         std::string sresp;
 
-        try {
-            Http::Context context(request_data);
+        Http::Context context(request_data);
+        if (!context.has_error()) {
             _router.handle(context);
-            sresp = context.response_to_bites();
-        } catch (const std::exception& e) {
-            std::cerr << "[error] bad request fd=" << conn->fd << ": " << e.what() << std::endl;
-            sresp = error_response(Http::StatusCode::BadRequest, "Bad Request");
-        } catch (...) {
-            std::cerr << "[error] bad request fd=" << conn->fd << ": unknown parser error" << std::endl;
-            sresp = error_response(Http::StatusCode::BadRequest, "Bad Request");
         }
 
+        sresp = context.response_to_bites();
         conn->write_buffer.assign(sresp.begin(), sresp.end());
         std::cout << "[request] fd=" << conn->fd << "\n"
                   << request_data.substr(0, request_data.find("\r\n\r\n") + 4)

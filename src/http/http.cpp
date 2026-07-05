@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace TuWeb {
@@ -22,6 +24,20 @@ namespace TuWeb {
                 }
 
                 return std::string(begin, end);
+            }
+
+            std::string_view trim_view(std::string_view value) {
+                while (!value.empty() &&
+                       std::isspace(static_cast<unsigned char>(value.front()))) {
+                    value.remove_prefix(1);
+                }
+
+                while (!value.empty() &&
+                       std::isspace(static_cast<unsigned char>(value.back()))) {
+                    value.remove_suffix(1);
+                }
+
+                return value;
             }
 
             bool same_header_name(std::string_view left, std::string_view right) {
@@ -88,8 +104,10 @@ namespace TuWeb {
                 return "Unknown";
             }
 
-            void parse_query_string(std::string_view query,
-                                    std::map<std::string, std::string>& target) {
+            void parse_query_string(
+                    std::string_view query,
+                    std::map<std::string, std::string>& target
+            ) {
                 while (!query.empty()) {
                     const std::size_t amp = query.find('&');
                     const std::string_view pair = query.substr(0, amp);
@@ -111,6 +129,56 @@ namespace TuWeb {
                 }
             }
 
+            bool parse_size(std::string_view value, std::size_t& result) {
+                if (value.empty()) {
+                    return false;
+                }
+
+                result = 0;
+                for (const char ch : value) {
+                    if (!std::isdigit(static_cast<unsigned char>(ch))) {
+                        return false;
+                    }
+
+                    const std::size_t digit = static_cast<std::size_t>(ch - '0');
+                    if (result > (std::numeric_limits<std::size_t>::max() - digit) / 10) {
+                        return false;
+                    }
+                    result = result * 10 + digit;
+                }
+
+                return true;
+            }
+
+            bool parse_content_length(std::string_view headers, std::size_t& body_size) {
+                body_size = 0;
+
+                while (!headers.empty()) {
+                    const std::size_t line_end = headers.find('\n');
+                    std::string_view line = headers.substr(
+                        0,
+                        line_end == std::string_view::npos ? headers.size() : line_end
+                    );
+
+                    if (!line.empty() && line.back() == '\r') {
+                        line.remove_suffix(1);
+                    }
+
+                    const std::size_t colon = line.find(':');
+                    if (colon != std::string_view::npos &&
+                        same_header_name(trim_view(line.substr(0, colon)), "Content-Length")) {
+                        return parse_size(trim_view(line.substr(colon + 1)), body_size);
+                    }
+
+                    if (line_end == std::string_view::npos) {
+                        break;
+                    }
+                    headers.remove_prefix(line_end + 1);
+                }
+
+                return true;
+            }
+
             void remove_trailing_cr(std::string& line) {
                 if (!line.empty() && line.back() == '\r') {
                     line.pop_back();
@@ -122,28 +190,114 @@ namespace TuWeb {
         // ------------------------- Context ----------------------------- //
         /////////////////////////////////////////////////////////////////////
 
-        Context::Context(std::string bites) noexcept {
+
+        int Context::check_valid(std::string_view& str) noexcept {
+            std::size_t header_end = str.find("\r\n\r\n");
+            std::size_t separator_size = 4;
+
+            if (header_end == std::string_view::npos) {
+                header_end = str.find("\n\n");
+                separator_size = 2;
+            }
+
+            if (header_end == std::string_view::npos) {
+                return 0;
+            }
+
+            const std::string_view headers = str.substr(0, header_end);
+            const std::size_t request_line_end = headers.find('\n');
+            std::string_view request_line = headers.substr(
+                0,
+                request_line_end == std::string_view::npos ? headers.size() : request_line_end
+            );
+            if (!request_line.empty() && request_line.back() == '\r') {
+                request_line.remove_suffix(1);
+            }
+
+            // Валидируем минимальную request-line до парсинга, чтобы синтаксические ошибки стали 400.
+            std::size_t first_space = request_line.find(' ');
+            if (first_space == std::string_view::npos || first_space == 0) {
+                return -1;
+            }
+
+            while (first_space < request_line.size() && request_line[first_space] == ' ') {
+                ++first_space;
+            }
+
+            const std::size_t second_space = request_line.find(' ', first_space);
+            if (second_space == std::string_view::npos || second_space == first_space) {
+                return -1;
+            }
+
+            std::size_t version_begin = second_space;
+            while (version_begin < request_line.size() && request_line[version_begin] == ' ') {
+                ++version_begin;
+            }
+            if (version_begin == request_line.size()) {
+                return -1;
+            }
+
+            std::size_t body_size = 0;
+            if (!parse_content_length(headers, body_size)) {
+                return -1;
+            }
+
+            const std::size_t header_size = header_end + separator_size;
+            if (body_size > std::numeric_limits<std::size_t>::max() - header_size) {
+                return -1;
+            }
+
+            const std::size_t request_size = header_size + body_size;
+            if (str.size() < request_size) {
+                return 0;
+            }
+
+            // Обрезаем view до одного HTTP-запроса, чтобы следующий запрос в буфере не попал в body.
+            str = str.substr(0, request_size);
+            return 1;
+        }
+        
+        Context::Context(Core::LinkSocket* socket) noexcept : socket(socket) {
+            if (socket == nullptr) {
+                _status_code = StatusCode::BadRequest;
+                _error = "HTTP context requires a socket";
+                return;
+            }
+
+            std::string_view bites(socket->get_input());
+            const int request_state = check_valid(bites);
+            if (request_state == 0) {
+                _status_code = StatusCode::BadRequest;
+                _error = "HTTP request is incomplete";
+                return;
+            }
+            if (request_state == -1) {
+                _status_code = StatusCode::BadRequest;
+                _error = "invalid HTTP request";
+                return;
+            }
+
             std::size_t header_end = bites.find("\r\n\r\n");
             std::size_t separator_size = 4;
-            if (header_end == std::string::npos) {
+            if (header_end == std::string_view::npos) {
                 header_end = bites.find("\n\n");
                 separator_size = 2;
             }
 
-            if (header_end == std::string::npos) {
+            if (header_end == std::string_view::npos) {
                 _status_code = StatusCode::BadRequest;
-                _error = std::invalid_argument("HTTP request does not contain header terminator");
+                _error = "HTTP request does not contain header terminator";
                 return;
             }
 
-            const std::string headers = bites.substr(0, header_end);
+            const std::string headers(bites.data(), header_end);
             _payload = bites.substr(header_end + separator_size);
 
             std::istringstream stream(headers);
             std::string line;
             if (!std::getline(stream, line)) {
                 _status_code = StatusCode::BadRequest;
-                _error = std::invalid_argument("HTTP request is empty");
+                _error = "HTTP request is empty";
                 return;
             }
             remove_trailing_cr(line);
@@ -154,7 +308,7 @@ namespace TuWeb {
             request_line >> method >> target >> _version;
             if (method.empty() || target.empty() || _version.empty()) {
                 _status_code = StatusCode::BadRequest;
-                _error = std::invalid_argument("invalid HTTP request line");
+                _error = "invalid HTTP request line";
                 return;
             }
 
@@ -243,10 +397,9 @@ namespace TuWeb {
         }
 
         std::string Context::response_to_bites() const {
-            const StatusCode status = ((_error && _status_code <= StatusCode::BadRequest)
-                    ? StatusCode::InternalServerError : _status_code);
+            const StatusCode status = _error ? StatusCode::BadRequest : _status_code;
             const std::string_view body =
-                (_error ? std::string_view(_error->what()) : std::string_view(_body));
+                (_error ? std::string_view(*_error) : std::string_view(_body));
             const std::string_view version =
                 (_version == "HTTP/1.0" || _version == "HTTP/1.1")
                     ? std::string_view(_version)
@@ -278,9 +431,8 @@ namespace TuWeb {
             return _error.has_value();
         }
 
-        std::exception Context::error() const noexcept {
-            if (!_error) return std::logic_error("No error");
-            return *_error;
+        std::string_view Context::error() const noexcept {
+            return _error ? std::string_view(*_error) : std::string_view{};
         }
     }
 }

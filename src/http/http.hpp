@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/socket.hpp"
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -62,6 +63,8 @@ namespace TuWeb {
         class Context
         {
         private:
+            Core::LinkSocket* socket;
+
             Method _method = Method::Unknown;
             std::string _path;
             std::string _version;
@@ -74,15 +77,22 @@ namespace TuWeb {
             StatusCode _status_code = StatusCode::OK;
             std::string _body;  // полезная нагрузка (POST/PUT)
 
-            std::optional<std::exception> _error;
+            std::optional<std::string> _error;
            
         public:
+            /**
+             * @brief Проверить, содержит ли буфер полный HTTP-запрос.
+             * @param str Буфер чтения; при успехе сужается до одного полного запроса.
+             * @return 1 если запрос готов, 0 если нужно дочитать данные, -1 если запрос некорректен.
+             */
+            static int check_valid(std::string_view& str) noexcept;
+
             /**
              * @brief Разобрать входящий HTTP-запрос.
              * @param bites Сырые байты HTTP-запроса.
              * @throws std::invalid_argument Если запрос имеет некорректный формат.
              */
-            Context(std::string bites) noexcept;
+            Context(Core::LinkSocket* socket) noexcept;
 
             /**
              * @brief Получить HTTP-метод запроса.
@@ -146,8 +156,16 @@ namespace TuWeb {
              */
             std::string response_to_bites() const;
 
+            /**
+             * @brief Проверить, была ли ошибка при разборе запроса.
+             * @return true, если контекст содержит ошибку парсинга.
+             */
             bool has_error() const noexcept;
-            std::exception error() const noexcept;
+            /**
+             * @brief Получить текст ошибки парсинга.
+             * @return Текст ошибки или пустая строка, если ошибки нет.
+             */
+            std::string_view error() const noexcept;
         };
 
     } // namespace Core

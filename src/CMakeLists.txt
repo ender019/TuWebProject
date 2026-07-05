@@ -1,12 +1,21 @@
-# Исходники библиотеки
-add_library(tuweb
-    http/http.cpp
+SET(HEADERS 
+    core/consumer.hpp
+    core/socket.hpp
     http/http.hpp
-    http/router.cpp
     http/router.hpp
-    server/server.cpp
     server/server.hpp   # заголовки можно добавлять для отображения в IDE
 )
+
+SET(SOURCES 
+    core/consumer.cpp
+    core/socket.cpp
+    http/http.cpp
+    http/router.cpp
+    server/server.cpp
+)
+
+# Исходники библиотеки
+add_library(tuweb ${HEADERS} ${SOURCES})
 
 # Публичные заголовки находятся в этой же директории
 target_include_directories(tuweb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

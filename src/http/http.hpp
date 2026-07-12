@@ -55,11 +55,18 @@ namespace TuWeb {
         struct Request {
             Method method = Method::Unknown;
             std::string path;
-            std::string version;
+            std::string version = "HTTP/1.1";
             std::map<std::string, std::string> queries;
             std::map<std::string, std::string> params;
             std::unordered_map<std::string, std::string> headers;
-            std::string payload;  // полезная нагрузка (POST/PUT)
+            std::string body;  // полезная нагрузка (POST/PUT)
+        };
+
+        struct Response {
+            StatusCode status;
+            std::string version = "HTTP/1.1";
+            std::unordered_map<std::string, std::string> headers;
+            std::string body;  // полезная нагрузка (POST/PUT)
         };
 
     } // namespace Http

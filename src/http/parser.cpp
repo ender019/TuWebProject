@@ -1,6 +1,7 @@
 #include "http/parser.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <limits>
 #include <sstream>
 
@@ -140,11 +141,53 @@ namespace TuWeb {
                     line.pop_back();
                 }
             }
+
+            bool has_header(const std::unordered_map<std::string, std::string>& headers,
+                            std::string_view key) {
+                return std::any_of(headers.begin(), headers.end(), [key](const auto& header) {
+                    return same_header_name(header.first, key);
+                });
+            }
+
+            std::string_view reason_phrase(StatusCode code) {
+                switch (code) {
+                    case StatusCode::OK:
+                        return "OK";
+                    case StatusCode::Created:
+                        return "Created";
+                    case StatusCode::NoContent:
+                        return "No Content";
+                    case StatusCode::MovedPermanently:
+                        return "Moved Permanently";
+                    case StatusCode::BadRequest:
+                        return "Bad Request";
+                    case StatusCode::Unauthorized:
+                        return "Unauthorized";
+                    case StatusCode::Forbidden:
+                        return "Forbidden";
+                    case StatusCode::NotFound:
+                        return "Not Found";
+                    case StatusCode::MethodNotAllowed:
+                        return "Method Not Allowed";
+                    case StatusCode::InternalServerError:
+                        return "Internal Server Error";
+                    case StatusCode::NotImplemented:
+                        return "Not Implemented";
+                    case StatusCode::BadGateway:
+                        return "Bad Gateway";
+                    case StatusCode::ServiceUnavailable:
+                        return "Service Unavailable";
+                }
+
+                return "Unknown";
+            }
         }
 
+        /////////////////////////////////////////////////////////////////////
+        // -------------------------- Parser ----------------------------- //
+        /////////////////////////////////////////////////////////////////////
 
-
-        int Parser::check(std::string_view buf) noexcept {
+        int Parser::check(std::string_view buf) const noexcept {
             std::size_t header_end = buf.find("\r\n\r\n");
             std::size_t separator_size = 4;
 
@@ -210,7 +253,7 @@ namespace TuWeb {
             return 1;
         }
 
-        std::variant<Request, std::string> Parser::parse(std::string_view buf) noexcept {
+        std::variant<Request, std::string> Parser::parse(std::string_view buf) const noexcept {
             const int request_state = check(buf);
             if (request_state == 0) {
                 return "HTTP request is incomplete";
@@ -233,7 +276,12 @@ namespace TuWeb {
             Request req;
 
             const std::string headers(buf.data(), header_end);
-            req.payload = buf.substr(header_end + separator_size);
+            std::size_t body_size = 0;
+            if (!parse_content_length(std::string_view(headers), body_size)) {
+                return "invalid HTTP request";
+            }
+            // Payload берётся строго по Content-Length, чтобы следующие запросы в буфере не попали в тело.
+            req.body = buf.substr(header_end + separator_size, body_size);
 
             std::istringstream stream(headers);
             std::string line;
@@ -276,6 +324,39 @@ namespace TuWeb {
             }
 
             return req;
+        }
+
+        std::string Parser::build(Http::Response resp) const noexcept {
+
+            std::ostringstream stream;
+            stream << resp.version << ' '
+                   << static_cast<int>(resp.status) << ' '
+                   << reason_phrase(resp.status) << "\r\n";
+
+            // Content-Length считается при сериализации, чтобы он всегда совпадал с телом.
+            for (const auto& header : resp.headers) {
+                if (same_header_name(header.first, "Content-Length")) {
+                    continue;
+                }
+                stream << header.first << ": " << header.second << "\r\n";
+            }
+
+            if (!has_header(resp.headers, "Connection")) {
+                stream << "Connection: close\r\n";
+            }
+
+            stream << "Content-Length: " << resp.body.size() << "\r\n";
+            stream << "\r\n" << resp.body;
+            return stream.str();
+        }
+
+        std::string Parser::error(std::string&& err) const noexcept {
+            return  "HTTP/1.1 400 Bad Request\r\n"
+                    "Content-Type: text/plain\r\n"
+                    "Content-Length: " + std::to_string(err.size()) + "\r\n"
+                    "Connection: close\r\n"
+                    "\r\n" +
+                    err;
         }
     }
 }

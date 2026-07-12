@@ -1,6 +1,7 @@
 #include "server.hpp"
 
 #include <arpa/inet.h>
+#include <functional>
 #include <netinet/in.h>
 #include <string>
 #include <sys/epoll.h>
@@ -46,7 +47,7 @@ namespace TuWeb {
 
     // -------------------- Публичный конструктор --------------------
     Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
-                               _consumer(Core::Consumer(_port)), _tp(Core::ThreadPool(1)),
+                               _consumer(Core::Consumer(_port)), _tp(Core::ThreadPool()),
                                _router(Http::Router()), _parser(Http::Parser())
     {}
 
@@ -58,11 +59,11 @@ namespace TuWeb {
     // -------------------- Главный цикл --------------------
     int Server::run() {
         std::cout << "[info] Server launch on port " << _port << std::endl;
-        // Если конструктор не смог инициализировать сервер — выходим
+        _tp.start();
 
         while (true) {
             if (_consumer.wait() == -1) break;
-            auto& conns = _consumer.read();
+            auto conns = _consumer.read();
             for (auto& el : conns) {
                 std::string_view request = el->get_input();
                 const int request_state = _parser.check(request);
@@ -70,11 +71,12 @@ namespace TuWeb {
                     continue;
                 }
 
-                process(el);
+                _tp.add_task(std::bind(&Server::process, this, el));
                 _consumer.write(el);
             } 
-            conns.clear();
         }
+
+        _tp.stop();
         return 0;
     }
 

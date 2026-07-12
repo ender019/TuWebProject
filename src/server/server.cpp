@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <string>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -26,13 +27,18 @@ namespace TuWeb {
 
     void Server::process(Core::LinkSocket *conn) {
         auto v = _parser.parse(conn->get_input());
+        if (v.index() == 1) {
+            auto err = std::get_if<std::string>(&v);
+            conn->set_output(_parser.error(std::move(*err)));
+            return;
+        }
         auto req = std::get_if<Http::Request>(&v);
         Http::Context context(std::move(*req));
         if (!context.has_error()) {
             _router.handle(context);
         }
 
-        conn->set_output(context.response_to_bites());
+        conn->set_output(_parser.build(context.response()));
         std::cout << "[request] fd=" << conn->get_fd() << "\n"
                   << conn->get_input()
                   << std::endl;

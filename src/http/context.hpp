@@ -1,6 +1,5 @@
 #pragma once
 
-#include "core/socket.hpp"
 #include <map>
 #include <optional>
 #include <string>
@@ -25,11 +24,11 @@ namespace TuWeb {
             std::unordered_map<std::string, std::string> _headers;
             std::string _payload;  // полезная нагрузка (POST/PUT)
             // Response
-            std::unordered_map<std::string, std::string> _response_headers;
             StatusCode _status_code = StatusCode::OK;
+            std::unordered_map<std::string, std::string> _response_headers;
             std::string _body;  // полезная нагрузка (POST/PUT)
 
-            std::optional<std::string_view> _error;
+            std::optional<std::string> _error;
            
         public:
 
@@ -100,7 +99,7 @@ namespace TuWeb {
              * @brief Сериализовать ответ в HTTP-байты.
              * @return Сырые байты HTTP-ответа.
              */
-            std::string response_to_bites() const;
+            Http::Response response() const;
 
             /**
              * @brief Проверить, была ли ошибка при разборе запроса.

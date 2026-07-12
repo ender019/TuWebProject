@@ -1,8 +1,9 @@
 #include "http/context.hpp"
+#include "http/http.hpp"
 
 #include <algorithm>
 #include <cctype>
-#include <sstream>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -19,46 +20,6 @@ namespace TuWeb {
                            std::tolower(static_cast<unsigned char>(b));
                 });
             }
-
-            bool has_header(const std::unordered_map<std::string, std::string>& headers,
-                            std::string_view key) {
-                return std::any_of(headers.begin(), headers.end(), [key](const auto& header) {
-                    return same_header_name(header.first, key);
-                });
-            }
-
-            std::string_view reason_phrase(StatusCode code) {
-                switch (code) {
-                    case StatusCode::OK:
-                        return "OK";
-                    case StatusCode::Created:
-                        return "Created";
-                    case StatusCode::NoContent:
-                        return "No Content";
-                    case StatusCode::MovedPermanently:
-                        return "Moved Permanently";
-                    case StatusCode::BadRequest:
-                        return "Bad Request";
-                    case StatusCode::Unauthorized:
-                        return "Unauthorized";
-                    case StatusCode::Forbidden:
-                        return "Forbidden";
-                    case StatusCode::NotFound:
-                        return "Not Found";
-                    case StatusCode::MethodNotAllowed:
-                        return "Method Not Allowed";
-                    case StatusCode::InternalServerError:
-                        return "Internal Server Error";
-                    case StatusCode::NotImplemented:
-                        return "Not Implemented";
-                    case StatusCode::BadGateway:
-                        return "Bad Gateway";
-                    case StatusCode::ServiceUnavailable:
-                        return "Service Unavailable";
-                }
-
-                return "Unknown";
-            }
         }
 
         /////////////////////////////////////////////////////////////////////
@@ -73,7 +34,8 @@ namespace TuWeb {
             _version(req.version),
             _queries(req.queries),
             _params(req.params),
-            _headers(req.headers)
+            _headers(req.headers),
+            _payload(req.body)
         {}
 
         Method Context::get_method() const noexcept {
@@ -134,35 +96,17 @@ namespace TuWeb {
             _body = std::move(body);
         }
 
-        std::string Context::response_to_bites() const {
-            const StatusCode status = _error ? StatusCode::BadRequest : _status_code;
-            const std::string_view body =
-                (_error ? std::string_view(*_error) : std::string_view(_body));
-            const std::string_view version =
-                (_version == "HTTP/1.0" || _version == "HTTP/1.1")
-                    ? std::string_view(_version)
-                    : std::string_view("HTTP/1.1");
+        Http::Response Context::response() const {
+            const auto status = _error ? StatusCode::BadRequest : _status_code;
 
-            std::ostringstream stream;
-            stream << version << ' '
-                   << static_cast<int>(status) << ' '
-                   << reason_phrase(status) << "\r\n";
-
-            // Content-Length считается при сериализации, чтобы он всегда совпадал с телом.
-            for (const auto& header : _response_headers) {
-                if (same_header_name(header.first, "Content-Length")) {
-                    continue;
-                }
-                stream << header.first << ": " << header.second << "\r\n";
-            }
-
-            if (!has_header(_response_headers, "Connection")) {
-                stream << "Connection: close\r\n";
-            }
-
-            stream << "Content-Length: " << body.size() << "\r\n";
-            stream << "\r\n" << body;
-            return stream.str();
+            return Http::Response{
+                .status  = status,
+                .version = (_version == "HTTP/1.0" || _version == "HTTP/1.1")
+                             ? _version
+                             : "HTTP/1.1",
+                .headers = _response_headers,
+                .body    = _error ? *_error : _body,
+            };
         }
 
         bool Context::has_error() const noexcept {

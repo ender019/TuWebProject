@@ -85,7 +85,7 @@ TEST(HttpParser, ParseReadsMethodPathQueryHeadersAndPayload) {
     EXPECT_EQ(request.queries.at("empty"), "");
     EXPECT_EQ(request.headers.at("Host"), "localhost");
     EXPECT_EQ(request.headers.at("Content-Type"), "text/plain");
-    EXPECT_EQ(request.payload, "hello");
+    EXPECT_EQ(request.body, "hello");
 }
 
 TEST(HttpParser, ParseReturnsErrorForIncompleteRequest) {
@@ -117,5 +117,5 @@ TEST(HttpParser, ParseDoesNotIncludeTrailingBytesInPayload) {
     );
 
     const TuWeb::Http::Request& request = expect_request(result);
-    EXPECT_EQ(request.payload, "hello");
+    EXPECT_EQ(request.body, "hello");
 }

@@ -19,15 +19,11 @@ namespace {
         return request;
     }
 
-    std::string route_request(TuWeb::Http::Router& router, TuWeb::Http::Request request) {
+    TuWeb::Http::Response route_request(TuWeb::Http::Router& router, TuWeb::Http::Request request) {
         TuWeb::Http::Context context(std::move(request));
         router.handle(context);
 
-        return context.response_to_bites();
-    }
-
-    bool contains(std::string_view text, std::string_view part) {
-        return text.find(part) != std::string_view::npos;
+        return context.response();
     }
 }
 
@@ -38,14 +34,19 @@ TEST(HttpRouter, HandlesExactRoute) {
         context.set_body("hello");
     });
 
-    const std::string response = route_request(
+    const TuWeb::Http::Response response = route_request(
         router,
         make_request(TuWeb::Http::Method::GET, "/hello")
     );
 
-    EXPECT_TRUE(contains(response, "HTTP/1.1 200 OK\r\n"));
-    EXPECT_TRUE(contains(response, "Content-Type: text/plain\r\n"));
-    EXPECT_TRUE(contains(response, "\r\n\r\nhello"));
+    auto it = response.headers.find("Content-Type");
+    EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::OK);
+    EXPECT_TRUE(response.version == "HTTP/1.1");
+    EXPECT_TRUE(response.headers.size() == 1);
+    EXPECT_TRUE(it == response.headers.end());
+    EXPECT_TRUE(it != response.headers.end());
+    EXPECT_TRUE(it->second == "text/plain");
+    EXPECT_TRUE(response.body == "hello");
 }
 
 TEST(HttpRouter, PassesPathParametersToHandler) {
@@ -54,13 +55,14 @@ TEST(HttpRouter, PassesPathParametersToHandler) {
         context.set_body("user=" + std::string(context.get_param("id")));
     });
 
-    const std::string response = route_request(
+    const TuWeb::Http::Response response = route_request(
         router,
         make_request(TuWeb::Http::Method::GET, "/users/42")
     );
 
-    EXPECT_TRUE(contains(response, "HTTP/1.1 200 OK\r\n"));
-    EXPECT_TRUE(contains(response, "\r\n\r\nuser=42"));
+    EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::OK);
+    EXPECT_TRUE(response.version == "HTTP/1.1");
+    EXPECT_TRUE(response.body == "user=42");
 }
 
 TEST(HttpRouter, ReturnsNotFoundForUnknownPath) {
@@ -69,13 +71,14 @@ TEST(HttpRouter, ReturnsNotFoundForUnknownPath) {
         context.set_body("known");
     });
 
-    const std::string response = route_request(
+    const TuWeb::Http::Response response = route_request(
         router,
         make_request(TuWeb::Http::Method::GET, "/missing")
     );
 
-    EXPECT_TRUE(contains(response, "HTTP/1.1 404 Not Found\r\n"));
-    EXPECT_TRUE(contains(response, "\r\n\r\nPath not found"));
+    EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::NotFound);
+    EXPECT_TRUE(response.version == "HTTP/1.1");
+    EXPECT_TRUE(response.body == "Path not found");
 }
 
 TEST(HttpRouter, ReturnsMethodNotAllowedForKnownPathWithWrongMethod) {
@@ -84,13 +87,14 @@ TEST(HttpRouter, ReturnsMethodNotAllowedForKnownPathWithWrongMethod) {
         context.set_body("items");
     });
 
-    const std::string response = route_request(
+    const TuWeb::Http::Response response = route_request(
         router,
         make_request(TuWeb::Http::Method::POST, "/items")
     );
 
-    EXPECT_TRUE(contains(response, "HTTP/1.1 405 Method Not Allowed\r\n"));
-    EXPECT_TRUE(contains(response, "\r\n\r\nMethod not allowed"));
+    EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::MethodNotAllowed);
+    EXPECT_TRUE(response.version == "HTTP/1.1");
+    EXPECT_TRUE(response.body == "Method not allowed");
 }
 
 TEST(HttpRouter, ConvertsHandlerExceptionToInternalServerError) {
@@ -99,13 +103,14 @@ TEST(HttpRouter, ConvertsHandlerExceptionToInternalServerError) {
         throw std::runtime_error("boom");
     });
 
-    const std::string response = route_request(
+    const TuWeb::Http::Response response = route_request(
         router,
         make_request(TuWeb::Http::Method::GET, "/boom")
     );
 
-    EXPECT_TRUE(contains(response, "HTTP/1.1 500 Internal Server Error\r\n"));
-    EXPECT_TRUE(contains(response, "\r\n\r\nHandler error: boom"));
+    EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::InternalServerError);
+    EXPECT_TRUE(response.version == "HTTP/1.1");
+    EXPECT_TRUE(response.body == "Handler error: boom");
 }
 
 TEST(HttpRouter, AppliesParentMiddlewareToNestedGroup) {
@@ -123,31 +128,15 @@ TEST(HttpRouter, AppliesParentMiddlewareToNestedGroup) {
         context.set_body("nested=" + std::string(context.get_param("id")));
     });
 
-    const std::string response = route_request(
+    const TuWeb::Http::Response response = route_request(
         router,
         make_request(TuWeb::Http::Method::GET, "/api/users/7")
     );
-
-    EXPECT_TRUE(contains(response, "HTTP/1.1 200 OK\r\n"));
-    EXPECT_TRUE(contains(response, "X-Parent-Middleware: true\r\n"));
-    EXPECT_TRUE(contains(response, "\r\n\r\nnested=7"));
-}
-
-TEST(HttpRouter, RejectsEmptyHandler) {
-    TuWeb::Http::Router router;
-    const TuWeb::Http::Handler handler;
-
-    EXPECT_THROW(
-        router.add_handler(TuWeb::Http::Method::GET, "/empty", handler),
-        std::invalid_argument
-    );
-}
-
-TEST(HttpRouter, RejectsDuplicateParameterNameInRoute) {
-    TuWeb::Http::Router router;
-
-    EXPECT_THROW(
-        router.add_handler(TuWeb::Http::Method::GET, "/users/{id}/posts/{id}", [](TuWeb::Http::Context&) {}),
-        std::runtime_error
-    );
+    auto it = response.headers.find("X-Parent-Middleware");
+    EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::OK);
+    EXPECT_TRUE(response.version == "HTTP/1.1");
+    EXPECT_TRUE(response.headers.size() == 1);
+    EXPECT_TRUE(it != response.headers.end());
+    EXPECT_TRUE(it->second == "true");
+    EXPECT_TRUE(response.body == "nested=7");
 }

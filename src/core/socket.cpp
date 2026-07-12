@@ -18,15 +18,15 @@ namespace TuWeb {
             std::cout << "[info] accepted connection fd=" << _fd << std::endl;
         }
 
-        int LinkSocket::get_fd() {
+        int LinkSocket::get_fd() const noexcept {
             return _fd;
         }
 
-        SocketStatus LinkSocket::status() {
+        SocketStatus LinkSocket::status() const noexcept {
             return _status;
         }
 
-        int LinkSocket::read() {
+        int LinkSocket::read() noexcept {
             _ibuffer.resize(_isize + READ_CHUNK);
             ssize_t n = ::read(_fd,
                              _ibuffer.data() + _isize,
@@ -46,7 +46,7 @@ namespace TuWeb {
             return n;
         }
 
-        int LinkSocket::write() {
+        int LinkSocket::write() noexcept {
             while (_osize < _obuffer.size()) {
                 ssize_t n = ::write(_fd,
                                   _obuffer.data() + _osize,
@@ -69,11 +69,11 @@ namespace TuWeb {
             return 0;
         }
 
-        std::string_view LinkSocket::get_input() {
+        std::string_view LinkSocket::get_input() const noexcept {
             return std::string_view(_ibuffer.data(), _isize);
         }
 
-        void LinkSocket::set_output(std::string&& buf) {
+        void LinkSocket::set_output(std::string&& buf) noexcept {
             _obuffer.assign(buf.begin(), buf.end());
             _status = SocketStatus::WRITE;
         }

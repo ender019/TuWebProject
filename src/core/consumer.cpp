@@ -7,15 +7,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <algorithm>
-#include <cctype>
-#include <cstring>
 #include <iostream>
-#include <limits>
-#include <optional>
-#include <stdexcept>
-#include <string>
-#include <string_view>
 #include <vector>
 
 constexpr int MAX_EVENTS = 1024;
@@ -154,11 +146,11 @@ namespace TuWeb {
             return 1;
         }
 
-        std::vector<LinkSocket*>& Consumer::read() {
+        std::vector<LinkSocket*>& Consumer::read() noexcept {
             return _conns;
         }
 
-        int Consumer::write(LinkSocket* conn) {
+        int Consumer::write(LinkSocket* conn) noexcept {
             epoll_event mod_ev{};
             mod_ev.events = EPOLLOUT | EPOLLET;
             mod_ev.data.ptr = conn;
@@ -170,7 +162,7 @@ namespace TuWeb {
             return 1;
         }
 
-        int Consumer::abort(LinkSocket* conn) {
+        int Consumer::abort(LinkSocket* conn) noexcept {
             close_connection(conn);
             return 0;
         }

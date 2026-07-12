@@ -44,14 +44,14 @@ namespace TuWeb {
             LinkSocket(const LinkSocket &obj) = delete;
             LinkSocket& operator=(const LinkSocket &obj) = delete;
 
-            int get_fd();
-            SocketStatus status();
+            int get_fd() const noexcept;
+            SocketStatus status() const noexcept;
 
-            int read();
-            int write();
+            int read() noexcept;
+            int write() noexcept;
 
-            std::string_view get_input();
-            void set_output(std::string&& buf);
+            std::string_view get_input() const noexcept;
+            void set_output(std::string&& buf) noexcept;
 
             ~LinkSocket();
         };

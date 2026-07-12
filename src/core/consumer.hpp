@@ -1,6 +1,5 @@
 #pragma once
 
-#include <string_view>
 #include <sys/epoll.h>
 #include <vector>
 
@@ -25,9 +24,9 @@ namespace TuWeb {
             Consumer& operator=(const Consumer &obj) = delete;
 
             int wait() noexcept;
-            std::vector<LinkSocket*>& read();
-            int write(LinkSocket* conn);
-            int abort(LinkSocket* conn);
+            std::vector<LinkSocket*>& read() noexcept;
+            int write(LinkSocket* conn) noexcept;
+            int abort(LinkSocket* conn) noexcept;
 
             ~Consumer();
         };

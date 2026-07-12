@@ -2,6 +2,8 @@ SET(HEADERS
     core/consumer.hpp
     core/socket.hpp
     http/http.hpp
+    http/parser.hpp
+    http/context.hpp
     http/router.hpp
     server/server.hpp   # заголовки можно добавлять для отображения в IDE
 )
@@ -9,7 +11,8 @@ SET(HEADERS
 SET(SOURCES 
     core/consumer.cpp
     core/socket.cpp
-    http/http.cpp
+    http/parser.cpp
+    http/context.cpp
     http/router.cpp
     server/server.cpp
 )

@@ -24,7 +24,7 @@ namespace TuWeb {
             Consumer& operator=(const Consumer &obj) = delete;
 
             int wait() noexcept;
-            std::vector<LinkSocket*>& read() noexcept;
+            std::vector<LinkSocket*> read() noexcept;
             int write(LinkSocket* conn) noexcept;
             int abort(LinkSocket* conn) noexcept;
 

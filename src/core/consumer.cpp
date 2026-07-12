@@ -146,8 +146,10 @@ namespace TuWeb {
             return 1;
         }
 
-        std::vector<LinkSocket*>& Consumer::read() noexcept {
-            return _conns;
+        std::vector<LinkSocket*> Consumer::read() noexcept {
+            std::vector<LinkSocket*> result;
+            result.swap(_conns);
+            return result;
         }
 
         int Consumer::write(LinkSocket* conn) noexcept {

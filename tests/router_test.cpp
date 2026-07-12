@@ -1,73 +1,26 @@
-#include "core/socket.hpp"
+#include "http/context.hpp"
 #include "http/http.hpp"
 #include "http/router.hpp"
 
 #include <gtest/gtest.h>
 
-#include <cerrno>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <sys/socket.h>
-#include <unistd.h>
+#include <utility>
 
 namespace {
-    class RequestSocket {
-    public:
-        explicit RequestSocket(std::string_view request)
-            : _peer_fd(-1), _socket(create_socket_pair(_peer_fd)) {
-            write_request(request);
-            if (_socket.read() == -1) {
-                throw std::runtime_error("failed to read request into LinkSocket");
-            }
-        }
+    TuWeb::Http::Request make_request(TuWeb::Http::Method method, std::string path) {
+        TuWeb::Http::Request request;
+        request.method = method;
+        request.path = std::move(path);
+        request.version = "HTTP/1.1";
+        request.headers["Host"] = "localhost";
+        return request;
+    }
 
-        RequestSocket(const RequestSocket&) = delete;
-        RequestSocket& operator=(const RequestSocket&) = delete;
-
-        TuWeb::Core::LinkSocket* socket() noexcept {
-            return &_socket;
-        }
-
-        ~RequestSocket() {
-            if (_peer_fd != -1) {
-                close(_peer_fd);
-            }
-        }
-
-    private:
-        static int create_socket_pair(int& peer_fd) {
-            int fds[2] = {-1, -1};
-            if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, fds) == -1) {
-                throw std::runtime_error("socketpair failed");
-            }
-
-            peer_fd = fds[1];
-            return fds[0];
-        }
-
-        void write_request(std::string_view request) const {
-            while (!request.empty()) {
-                const ssize_t written = write(_peer_fd, request.data(), request.size());
-                if (written == -1) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    throw std::runtime_error("failed to write request to socketpair");
-                }
-
-                request.remove_prefix(static_cast<std::size_t>(written));
-            }
-        }
-
-        int _peer_fd;
-        TuWeb::Core::LinkSocket _socket;
-    };
-
-    std::string route_request(TuWeb::Http::Router& router, std::string_view request) {
-        RequestSocket socket(request);
-        TuWeb::Http::Context context(socket.socket());
-
+    std::string route_request(TuWeb::Http::Router& router, TuWeb::Http::Request request) {
+        TuWeb::Http::Context context(std::move(request));
         router.handle(context);
 
         return context.response_to_bites();
@@ -87,7 +40,7 @@ TEST(HttpRouter, HandlesExactRoute) {
 
     const std::string response = route_request(
         router,
-        "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        make_request(TuWeb::Http::Method::GET, "/hello")
     );
 
     EXPECT_TRUE(contains(response, "HTTP/1.1 200 OK\r\n"));
@@ -103,7 +56,7 @@ TEST(HttpRouter, PassesPathParametersToHandler) {
 
     const std::string response = route_request(
         router,
-        "GET /users/42 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        make_request(TuWeb::Http::Method::GET, "/users/42")
     );
 
     EXPECT_TRUE(contains(response, "HTTP/1.1 200 OK\r\n"));
@@ -118,7 +71,7 @@ TEST(HttpRouter, ReturnsNotFoundForUnknownPath) {
 
     const std::string response = route_request(
         router,
-        "GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        make_request(TuWeb::Http::Method::GET, "/missing")
     );
 
     EXPECT_TRUE(contains(response, "HTTP/1.1 404 Not Found\r\n"));
@@ -133,7 +86,7 @@ TEST(HttpRouter, ReturnsMethodNotAllowedForKnownPathWithWrongMethod) {
 
     const std::string response = route_request(
         router,
-        "POST /items HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n"
+        make_request(TuWeb::Http::Method::POST, "/items")
     );
 
     EXPECT_TRUE(contains(response, "HTTP/1.1 405 Method Not Allowed\r\n"));
@@ -148,7 +101,7 @@ TEST(HttpRouter, ConvertsHandlerExceptionToInternalServerError) {
 
     const std::string response = route_request(
         router,
-        "GET /boom HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        make_request(TuWeb::Http::Method::GET, "/boom")
     );
 
     EXPECT_TRUE(contains(response, "HTTP/1.1 500 Internal Server Error\r\n"));
@@ -172,7 +125,7 @@ TEST(HttpRouter, AppliesParentMiddlewareToNestedGroup) {
 
     const std::string response = route_request(
         router,
-        "GET /api/users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        make_request(TuWeb::Http::Method::GET, "/api/users/7")
     );
 
     EXPECT_TRUE(contains(response, "HTTP/1.1 200 OK\r\n"));

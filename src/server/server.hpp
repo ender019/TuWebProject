@@ -2,6 +2,7 @@
 
 #include "core/consumer.hpp"
 #include "core/socket.hpp"
+#include "http/parser.hpp"
 #include "http/router.hpp"
 #include <cstddef>
 #include <vector>
@@ -21,6 +22,7 @@ namespace TuWeb {
 
         Core::Consumer _consumer;
         Http::Router _router;
+        Http::Parser _parser;
 
         /**
          * @brief Обработать полностью прочитанный HTTP-запрос.

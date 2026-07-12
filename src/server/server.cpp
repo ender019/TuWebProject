@@ -1,7 +1,6 @@
 #include "server.hpp"
 
 #include <arpa/inet.h>
-#include <errno.h>
 #include <netinet/in.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
@@ -12,7 +11,9 @@
 
 #include "core/consumer.hpp"
 #include "core/socket.hpp"
+#include "http/context.hpp"
 #include "http/http.hpp"
+#include "http/parser.hpp"
 #include "http/router.hpp"
 
 namespace TuWeb {
@@ -24,7 +25,9 @@ namespace TuWeb {
     // -------------------- Приватные методы сервера --------------------
 
     void Server::process(Core::LinkSocket *conn) {
-        Http::Context context(conn);
+        auto v = _parser.parse(conn->get_input());
+        auto req = std::get_if<Http::Request>(&v);
+        Http::Context context(std::move(*req));
         if (!context.has_error()) {
             _router.handle(context);
         }
@@ -37,7 +40,7 @@ namespace TuWeb {
 
     // -------------------- Публичный конструктор --------------------
     Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
-                               _consumer(Core::Consumer(_port)), _router(Http::Router())
+                               _consumer(Core::Consumer(_port)), _router(Http::Router()), _parser(Http::Parser())
     {}
 
     Http::Router& Server::setup_routing() {
@@ -55,12 +58,13 @@ namespace TuWeb {
             auto& conns = _consumer.read();
             for (auto& el : conns) {
                 std::string_view request = el->get_input();
-                const int request_state = Http::Context::check_valid(request);
+                const int request_state = _parser.check(request);
                 if (request_state == 0) {
                     continue;
                 }
 
                 process(el);
+                _consumer.write(el);
             } 
             conns.clear();
         }
@@ -74,3 +78,4 @@ namespace TuWeb {
     }
 
 } // namespace TuWeb
+

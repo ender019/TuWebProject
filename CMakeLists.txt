@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Опция для включения/выключения сборки примеров (по умолчанию включена)
 option(BUILD_EXAMPLES "Build example applications" ON)
+option(BUILD_TESTS "Build unit tests" OFF)
 
 # Библиотека сервера (всегда собирается)
 add_subdirectory(src)
@@ -16,4 +17,10 @@ add_subdirectory(src)
 # Примеры (только если опция включена)
 if(BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+# Тесты подключаются явно, чтобы обычная сборка не требовала GoogleTest.
+if(BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
 endif()

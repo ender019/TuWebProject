@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "http/http.hpp"
+#include "http/context.hpp"
 
 namespace TuWeb {
     namespace Http {
@@ -82,7 +82,7 @@ namespace TuWeb {
              * @brief Обработать HTTP-контекст через зарегистрированный маршрут.
              * @param context Контекст запроса/ответа.
              */
-            void handle(Context& context) const;
+            void handle(Context& context) const noexcept;
 
             /**
              * @brief Уничтожить маршрутизатор.
@@ -106,22 +106,17 @@ namespace TuWeb {
              * @param root Узел, от которого начинается группа.
              * @param base_params Уже занятые имена path-параметров.
              */
-            RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params);
+            RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params) noexcept;
             /**
              * @brief Создать группу от существующего узла с унаследованными middleware.
              * @param root Узел, от которого начинается группа.
              * @param base_params Уже занятые имена path-параметров.
              * @param _middlewares Middleware, применяемые к маршрутам группы.
              */
-            RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params, std::vector<Middleware> _middlewares);
+            RouterGroup(Router::Node* root, std::unordered_set<std::string> base_params, std::vector<Middleware> _middlewares) noexcept;
             friend class Router;
 
         public:
-            /**
-             * @brief Создать пустую группу без привязки к маршрутизатору.
-             */
-            RouterGroup();
-
             /**
              * @brief Зарегистрировать обработчик для HTTP-метода и пути.
              * @param method HTTP-метод маршрута.
@@ -135,13 +130,13 @@ namespace TuWeb {
              * @brief Добавить middleware ко всем последующим маршрутам группы.
              * @param mv Middleware-функция.
              */
-            void add_middleware(Middleware mv);
+            void add_middleware(Middleware mv) noexcept;
             /**
              * @brief Создать вложенную группу маршрутов.
              * @param base_path Базовый путь вложенной группы.
              * @return Вложенная группа с унаследованными middleware.
              */
-            RouterGroup group(std::string base_path = "");
+            RouterGroup group(std::string base_path = "") const;
 
             /**
              * @brief Уничтожить группу маршрутов.

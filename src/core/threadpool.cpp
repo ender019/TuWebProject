@@ -17,7 +17,7 @@ namespace TuWeb {
             while (true) {
                 std::function<void()> task;
 
-                std::cout << "Wait task" << std::endl;
+                std::cout << "Wait task\n";
                 {
                     std::unique_lock lock(_mtx);
 
@@ -32,23 +32,26 @@ namespace TuWeb {
                     _tasks.pop();
                 }
 
-                std::cout << "Execute task" << std::endl;
+                std::cout << "Execute task\n";
                 task();
             }
         }
 
-        ThreadPool::ThreadPool(size_t cap): _active(false)
+        ThreadPool::ThreadPool(size_t cap) noexcept : _active(false)
         {
             size_t mx = std::thread::hardware_concurrency();
-            _cap = std::max<size_t>(std::min(cap, mx), 1);
+            if (cap == 0) {
+                cap = mx;
+            }
+            _cap = std::min(cap, std::max<size_t>(mx, 1));
             std::cout << "Result threads amount is " << _cap << std::endl;
         }
 
-        size_t ThreadPool::size() const {
+        size_t ThreadPool::size() const noexcept {
             return _cap;
         }
 
-        void ThreadPool::add_task(std::function<void()> task) {
+        void ThreadPool::add_task(std::function<void()> task) noexcept {
             {
                 std::lock_guard lock(_mtx);
                 _tasks.push(std::move(task));
@@ -57,7 +60,7 @@ namespace TuWeb {
             _cv.notify_one();
         }
 
-        void ThreadPool::start() {
+        void ThreadPool::start() noexcept {
             std::lock_guard lock(_mtx);
             if (_active) {
                 return;
@@ -70,7 +73,7 @@ namespace TuWeb {
             std::cout << "Pool started" << std::endl;
         }
 
-        void ThreadPool::stop() {
+        void ThreadPool::stop() noexcept {
             {
                 std::lock_guard lock(_mtx);
                 if (!_active && _threads.empty()) {
@@ -88,7 +91,7 @@ namespace TuWeb {
             std::cout << "Pool stoped" << std::endl;
         }
 
-        ThreadPool::~ThreadPool() {
+        ThreadPool::~ThreadPool() noexcept {
             stop();
         }
     }

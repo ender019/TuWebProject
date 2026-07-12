@@ -34,32 +34,32 @@ namespace TuWeb {
              * @brief Создать пул потоков.
              * @param cap Количество потоков/ёмкость пула.
              */
-            ThreadPool(size_t cap);
+            ThreadPool(size_t cap = 0) noexcept;
 
             /**
              * @brief Получить количество рабочих потоков.
              * @return Размер пула.
              */
-            size_t size() const;
+            size_t size() const noexcept;
 
             /**
              * @brief Запустить рабочие потоки.
              */
-            void start();
+            void start() noexcept;
             /**
              * @brief Добавить задачу в очередь.
              * @param task Задача для выполнения.
              */
-            void add_task(std::function<void()> task);
+            void add_task(std::function<void()> task) noexcept;
             /**
              * @brief Остановить обработку задач после выполнения уже взятых задач.
              */
-            void stop();
+            void stop() noexcept;
 
             /**
              * @brief Остановить пул и освободить ресурсы.
              */
-            ~ThreadPool();
+            ~ThreadPool() noexcept;
         };
     }
 }

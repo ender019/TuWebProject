@@ -6,10 +6,22 @@
 namespace TuWeb {
     namespace Core {
         enum class SocketStatus {
+            WAIT,
             READ,
             PROCESS,
             WRITE,
             ERROR,
+        };
+
+        class Socket
+        {
+        public:
+            virtual int get_fd() = 0;
+            virtual SocketStatus status() = 0;
+            virtual int read() = 0;
+            virtual int write() = 0;
+            virtual std::string_view get_input() = 0;
+            virtual void set_output(std::string&& buf) = 0;
         };
 
         class LinkSocket

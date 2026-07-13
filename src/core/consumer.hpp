@@ -1,8 +1,10 @@
 #pragma once
 
+#include <memory>
 #include <sys/epoll.h>
 #include <vector>
 
+#include "core/logger.hpp"
 #include "core/socket.hpp"
 
 namespace TuWeb {
@@ -15,6 +17,8 @@ namespace TuWeb {
 
             std::vector<epoll_event> _events;
             std::vector<LinkSocket*> _conns;
+
+            std::unique_ptr<ITLogger> _logger;
 
             void close_connection(LinkSocket* conn);
 

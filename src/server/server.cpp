@@ -1,22 +1,24 @@
-#include "server.hpp"
+#include "server/server.hpp"
 
 #include <arpa/inet.h>
 #include <functional>
+#include <memory>
 #include <netinet/in.h>
 #include <string>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <iostream>
 #include <string_view>
 
 #include "core/consumer.hpp"
+#include "core/logger.hpp"
 #include "core/socket.hpp"
 #include "http/context.hpp"
 #include "http/http.hpp"
 #include "http/parser.hpp"
 #include "http/router.hpp"
+#include "utils/cli_logger.hpp"
 
 namespace TuWeb {
 
@@ -40,13 +42,12 @@ namespace TuWeb {
         }
 
         conn->set_output(_parser.build(context.response()));
-        std::cout << "[request] fd=" << conn->get_fd() << "\n"
-                  << conn->get_input()
-                  << std::endl;
+        _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
     }
 
     // -------------------- Публичный конструктор --------------------
     Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
+                               _logger(std::make_unique<Utils::CliTLogger>("Server")),
                                _consumer(Core::Consumer(_port)), _tp(Core::ThreadPool()),
                                _router(Http::Router()), _parser(Http::Parser())
     {}
@@ -58,7 +59,7 @@ namespace TuWeb {
 
     // -------------------- Главный цикл --------------------
     int Server::run() {
-        std::cout << "[info] Server launch on port " << _port << std::endl;
+        _logger->info("Server launch on port {}", _port);
         _tp.start();
 
         while (true) {
@@ -81,7 +82,7 @@ namespace TuWeb {
     }
 
     Server::~Server() {
-        std::cout << "[info] Server shut down" << std::endl;
+        _logger->info("Server shut down");
         _tp.stop();
         if (_listen_fd != -1) close(_listen_fd);
         if (_epoll_fd != -1) close(_epoll_fd);

@@ -3,10 +3,13 @@
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <queue>
 #include <thread>
 #include <vector>
+
+#include "core/logger.hpp"
 
 namespace TuWeb {
     namespace Core {
@@ -28,6 +31,8 @@ namespace TuWeb {
 
             std::condition_variable _cv;
             std::mutex _mtx;
+
+            std::unique_ptr<ITLogger> _logger;
 
         public:
             /**

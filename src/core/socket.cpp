@@ -1,6 +1,7 @@
 #include "core/socket.hpp"
 
-#include <iostream>
+#include <cerrno>
+#include <string>
 #include <unistd.h>
 
 constexpr size_t READ_CHUNK = 4096;
@@ -14,9 +15,7 @@ namespace TuWeb {
             _isize(0),
             _osize(0),
             _connected(true)
-        {
-            std::cout << "[info] accepted connection fd=" << _fd << std::endl;
-        }
+        {}
 
         int LinkSocket::get_fd() const noexcept {
             return _fd;
@@ -62,8 +61,6 @@ namespace TuWeb {
             }
 
             if (_osize >= _obuffer.size()) {
-                std::cout << "[info] response sent to fd=" << _fd
-                          << ", closing." << std::endl;
                 return 1;
             }
             return 0;

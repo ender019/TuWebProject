@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <iostream>
 #include <thread>
+
+#include "utils/cli_logger.hpp"
 
 namespace TuWeb {
     namespace Core {
@@ -17,7 +20,7 @@ namespace TuWeb {
             while (true) {
                 std::function<void()> task;
 
-                std::cout << "Wait task\n";
+                _logger->trace("Thread {} - wait task", std::this_thread::get_id());
                 {
                     std::unique_lock lock(_mtx);
 
@@ -32,12 +35,14 @@ namespace TuWeb {
                     _tasks.pop();
                 }
 
-                std::cout << "Execute task\n";
+                _logger->debug("Thread {} - execute task", std::this_thread::get_id());
                 task();
             }
         }
 
-        ThreadPool::ThreadPool(size_t cap) noexcept : _active(false)
+        ThreadPool::ThreadPool(size_t cap) noexcept :
+            _active(false),
+            _logger(std::make_unique<Utils::CliTLogger>("ThreadPool"))
         {
             size_t mx = std::thread::hardware_concurrency();
             if (cap == 0) {
@@ -56,7 +61,7 @@ namespace TuWeb {
                 std::lock_guard lock(_mtx);
                 _tasks.push(std::move(task));
             }
-            std::cout << "Task added" << std::endl;
+            _logger->debug("Task added");
             _cv.notify_one();
         }
 
@@ -70,7 +75,7 @@ namespace TuWeb {
             for (size_t i = 0; i < _cap; ++i) {
                 _threads.emplace_back(&ThreadPool::worker, this);
             }
-            std::cout << "Pool started" << std::endl;
+            _logger->info("Pool started with {} threads", _cap);
         }
 
         void ThreadPool::stop() noexcept {
@@ -88,7 +93,7 @@ namespace TuWeb {
             }
 
             _threads.clear();
-            std::cout << "Pool stoped" << std::endl;
+            _logger->info("Pool started");
         }
 
         ThreadPool::~ThreadPool() noexcept {

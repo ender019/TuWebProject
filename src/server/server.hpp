@@ -1,8 +1,6 @@
 #pragma once
 
-#include <cstddef>
-#include <vector>
-
+#include "core/logger.hpp"
 #include "core/threadpool.hpp"
 #include "core/consumer.hpp"
 #include "core/socket.hpp"
@@ -22,6 +20,7 @@ namespace TuWeb {
 
         int _port;
 
+        std::unique_ptr<Core::ITLogger> _logger;
         Core::Consumer _consumer;
         Core::ThreadPool _tp;
         Http::Router _router;

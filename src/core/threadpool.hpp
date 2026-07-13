@@ -18,15 +18,27 @@ namespace TuWeb {
          */
         class ThreadPool
         {
+        public:
+            struct TPConfig {
+                size_t thread_amount;
+                Core::LogLevel log;
+            };
+
+            constexpr static TPConfig DefaultTPConfig {
+                .thread_amount = 0,
+                .log = Core::LogLevel::Info
+            };
+
         private:
             /**
              * @brief Рабочий цикл одного потока пула.
              */
             void worker();
+
+            TPConfig _config;
             
             std::vector<std::thread> _threads;
             std::queue<std::function<void()>> _tasks;
-            size_t _cap;
             bool _active;
 
             std::condition_variable _cv;
@@ -39,7 +51,7 @@ namespace TuWeb {
              * @brief Создать пул потоков.
              * @param cap Количество потоков/ёмкость пула.
              */
-            ThreadPool(size_t cap = 0) noexcept;
+            ThreadPool(TPConfig cfg = DefaultTPConfig) noexcept;
 
             /**
              * @brief Получить количество рабочих потоков.

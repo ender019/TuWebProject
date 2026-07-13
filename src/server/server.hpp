@@ -6,6 +6,7 @@
 #include "core/socket.hpp"
 #include "http/parser.hpp"
 #include "http/router.hpp"
+#include "server/config.hpp"
 
 namespace TuWeb {
 
@@ -14,11 +15,26 @@ namespace TuWeb {
      */
     class Server
     {
+    public:
+        struct SConfig {
+            std::string_view host;
+            int port;
+            Core::LogLevel log;
+            Core::ThreadPool::TPConfig thread_config;
+        };
+
+        constexpr static SConfig DefaultSConfig {
+            .host = "0.0.0.0",
+            .port = 8080,
+            .log = Core::LogLevel::Info,
+            .thread_config = Core::ThreadPool::DefaultTPConfig
+        };
+
     private:
         int _epoll_fd;
         int _listen_fd;
 
-        int _port;
+        HttpServer::SConfig _config;
 
         std::unique_ptr<Core::ITLogger> _logger;
         Core::Consumer _consumer;
@@ -38,7 +54,7 @@ namespace TuWeb {
          * @brief Создать сервер на заданном порту.
          * @param port TCP-порт для прослушивания.
          */
-        Server(int port);
+        Server(HttpServer::SConfig config = HttpServer::DefaultSConfig);
 
         /**
          * @brief Запустить цикл обработки событий.

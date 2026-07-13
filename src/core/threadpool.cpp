@@ -40,20 +40,21 @@ namespace TuWeb {
             }
         }
 
-        ThreadPool::ThreadPool(size_t cap) noexcept :
-            _active(false),
-            _logger(std::make_unique<Utils::CliTLogger>("ThreadPool", LogLevel::Trace))
+        ThreadPool::ThreadPool(TPConfig cfg) noexcept :
+            _config(cfg), _active(false),
+            _logger(std::make_unique<Utils::CliTLogger>("ThreadPool", cfg.log))
         {
+            size_t cap = cfg.thread_amount;
             size_t mx = std::thread::hardware_concurrency();
             if (cap == 0) {
                 cap = mx;
             }
-            _cap = std::min(cap, std::max<size_t>(mx, 1));
-            std::cout << "Result threads amount is " << _cap << std::endl;
+            _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
+            std::cout << "Result threads amount is " << _config.thread_amount << std::endl;
         }
 
         size_t ThreadPool::size() const noexcept {
-            return _cap;
+            return _config.thread_amount;
         }
 
         void ThreadPool::add_task(std::function<void()> task) noexcept {
@@ -72,10 +73,10 @@ namespace TuWeb {
             }
 
             _active = true;
-            for (size_t i = 0; i < _cap; ++i) {
+            for (size_t i = 0; i < _config.thread_amount; ++i) {
                 _threads.emplace_back(&ThreadPool::worker, this);
             }
-            _logger->info("Pool started with {} threads", _cap);
+            _logger->info("Pool started with {} threads", _config.thread_amount);
         }
 
         void ThreadPool::stop() noexcept {

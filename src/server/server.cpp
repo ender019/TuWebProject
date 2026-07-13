@@ -50,7 +50,7 @@ namespace TuWeb {
     }
 
     // -------------------- Публичный конструктор --------------------
-    Server:: Server(HttpServer::SConfig config) : _epoll_fd(-1), _listen_fd(-1), _config(config),
+    Server:: Server(SConfig config) : _epoll_fd(-1), _listen_fd(-1), _config(config),
                                _logger(std::make_unique<Utils::CliTLogger>("Server", config.log)),
                                _consumer(Core::Consumer(config.port)), _tp(Core::ThreadPool(config.thread_config)),
                                _router(Http::Router()), _parser(Http::Parser())

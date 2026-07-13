@@ -6,7 +6,6 @@
 #include "core/socket.hpp"
 #include "http/parser.hpp"
 #include "http/router.hpp"
-#include "server/config.hpp"
 
 namespace TuWeb {
 
@@ -34,7 +33,7 @@ namespace TuWeb {
         int _epoll_fd;
         int _listen_fd;
 
-        HttpServer::SConfig _config;
+        SConfig _config;
 
         std::unique_ptr<Core::ITLogger> _logger;
         Core::Consumer _consumer;
@@ -54,7 +53,7 @@ namespace TuWeb {
          * @brief Создать сервер на заданном порту.
          * @param port TCP-порт для прослушивания.
          */
-        Server(HttpServer::SConfig config = HttpServer::DefaultSConfig);
+        Server(SConfig config = DefaultSConfig);
 
         /**
          * @brief Запустить цикл обработки событий.

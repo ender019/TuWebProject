@@ -138,6 +138,7 @@ namespace TuWeb {
                         int st = conn->read();
                         if (st < 1) {
                             close_connection(conn);
+                            continue;
                         }
                         _conns.push_back(conn);
                     } else if (conn->status() == Core::SocketStatus::WRITE) {

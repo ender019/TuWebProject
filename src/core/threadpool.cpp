@@ -50,7 +50,7 @@ namespace TuWeb {
                 cap = mx;
             }
             _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
-            std::cout << "Result threads amount is " << _config.thread_amount << std::endl;
+            _logger->debug("Result threads amount is {}", _config.thread_amount);
         }
 
         size_t ThreadPool::size() const noexcept {

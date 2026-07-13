@@ -11,13 +11,6 @@
 
 #include <string_view>
 
-#include "core/consumer.hpp"
-#include "core/logger.hpp"
-#include "core/socket.hpp"
-#include "http/context.hpp"
-#include "http/http.hpp"
-#include "http/parser.hpp"
-#include "http/router.hpp"
 #include "utils/cli_logger.hpp"
 
 namespace TuWeb {
@@ -40,13 +33,13 @@ namespace TuWeb {
         auto req = std::get_if<Http::Request>(&v);
         Http::Context context(std::move(*req));
         if (!context.has_error()) {
-            _logger->info("handle {}", context.get_path());
+//            _logger->info("handle {}", context.get_path());
             _router.handle(context);
         }
 
         _logger->debug("handled {}", context.get_path());
         conn->set_output(_parser.build(context.response()));
-        conn->write();
+        _consumer.write(conn);
     }
 
     // -------------------- Публичный конструктор --------------------
@@ -82,9 +75,9 @@ namespace TuWeb {
                 _logger->debug("Process socket {}", el->get_fd());
 
                 el->set_status(Core::SocketStatus::PROCESS);
-                _tp.add_task(std::bind(&Server::process, this, el));
-                _consumer.write(el);
+                _tp.add_task(std::bind(&Server::process, this, std::move(el)));
             } 
+            _logger->info("Sockets ctreate: {}", Core::LinkSocket::kol);
         }
 
         _tp.stop();

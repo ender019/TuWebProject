@@ -14,8 +14,8 @@ namespace TuWeb {
                 switch (level) {
                     case Core::LogLevel::Trace: return "TRACE";
                     case Core::LogLevel::Debug: return "DEBUG";
-                    case Core::LogLevel::Info:  return "INFO ";
-                    case Core::LogLevel::Warn:  return "WARN ";
+                    case Core::LogLevel::Info:  return " INFO";
+                    case Core::LogLevel::Warn:  return " WARN";
                     case Core::LogLevel::Error: return "ERROR";
                 }
 
@@ -42,6 +42,8 @@ namespace TuWeb {
             }
         }
 
+        std::mutex TuWeb::Utils::CliLogger::_mtx;
+
         CliLogger::CliLogger(std::string name, Core::LogLevel level) noexcept
             : _name(std::move(name))
             , _level(level)
@@ -55,8 +57,8 @@ namespace TuWeb {
             std::lock_guard lock(_mtx);
 
             std::cout
-                << timestamp() << ' '
-                << '|' << _name << "| "
+                << timestamp() << " - "
+                << '<' << _name << "> "
                 << '[' << level_name(lvl) << "] - "
                 << msg
                 << '\n';
@@ -80,6 +82,30 @@ namespace TuWeb {
 
         void CliLogger::error(std::string_view msg) noexcept {
             log(Core::LogLevel::Error, msg);
+        }
+
+
+
+        std::mutex TuWeb::Utils::CliTLogger::_mtx;
+
+        CliTLogger::CliTLogger(std::string name, Core::LogLevel level) noexcept
+            : _name(std::move(name))
+            , _level(level)
+        {}
+
+        void CliTLogger::log(Core::LogLevel lvl, std::string_view msg) noexcept {
+            if (lvl < _level) {
+                return;
+            }
+
+            std::lock_guard lock(_mtx);
+
+            std::cout
+                << timestamp() << ' '
+                << '|' << _name << "| "
+                << '[' << level_name(lvl) << "] - "
+                << msg
+                << '\n';
         }
 
     }

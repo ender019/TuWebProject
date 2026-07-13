@@ -1,11 +1,3 @@
-# Исполняемый файл примера
-add_executable(simple
-    simple.cpp
-)
-
-# Линкуем библиотеку сервера
-target_link_libraries(simple PRIVATE tuweb)
-
 add_executable(routing
     routing.cpp
 )

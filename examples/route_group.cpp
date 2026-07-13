@@ -26,7 +26,7 @@ namespace {
 }
 
 int main() {
-    TuWeb::Server server(8080);
+    TuWeb::Server server{};
     auto& router = server.setup_routing();
 
     auto api = router.group("/api");

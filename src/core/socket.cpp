@@ -25,6 +25,11 @@ namespace TuWeb {
             return _status;
         }
 
+        int LinkSocket::set_status(SocketStatus status) noexcept {
+            _status = status;
+            return 1;
+        }
+
         int LinkSocket::read() noexcept {
             _ibuffer.resize(_isize + READ_CHUNK);
             ssize_t n = ::read(_fd,

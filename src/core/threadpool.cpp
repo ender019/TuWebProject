@@ -42,7 +42,7 @@ namespace TuWeb {
 
         ThreadPool::ThreadPool(size_t cap) noexcept :
             _active(false),
-            _logger(std::make_unique<Utils::CliTLogger>("ThreadPool"))
+            _logger(std::make_unique<Utils::CliTLogger>("ThreadPool", LogLevel::Trace))
         {
             size_t mx = std::thread::hardware_concurrency();
             if (cap == 0) {

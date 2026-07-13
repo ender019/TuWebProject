@@ -2,11 +2,13 @@ SET(HEADERS
     core/consumer.hpp
     core/socket.hpp
     core/threadpool.hpp
+    core/logger.hpp
     http/http.hpp
     http/parser.hpp
     http/context.hpp
     http/router.hpp
     server/server.hpp   # заголовки можно добавлять для отображения в IDE
+    utils/cli_logger.hpp
 )
 
 SET(SOURCES 
@@ -17,6 +19,7 @@ SET(SOURCES
     http/context.cpp
     http/router.cpp
     server/server.cpp
+    utils/cli_logger.cpp
 )
 
 # Исходники библиотеки

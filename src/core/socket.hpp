@@ -46,6 +46,7 @@ namespace TuWeb {
 
             int get_fd() const noexcept;
             SocketStatus status() const noexcept;
+            int set_status(SocketStatus status) noexcept;
 
             int read() noexcept;
             int write() noexcept;

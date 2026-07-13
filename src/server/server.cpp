@@ -29,26 +29,30 @@ namespace TuWeb {
     // -------------------- Приватные методы сервера --------------------
 
     void Server::process(Core::LinkSocket *conn) {
+        _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
         auto v = _parser.parse(conn->get_input());
         if (v.index() == 1) {
             auto err = std::get_if<std::string>(&v);
             conn->set_output(_parser.error(std::move(*err)));
+            _logger->warn("Incorrect request: {}", err);
             return;
         }
         auto req = std::get_if<Http::Request>(&v);
         Http::Context context(std::move(*req));
         if (!context.has_error()) {
+            _logger->info("handle {}", context.get_path());
             _router.handle(context);
         }
 
+        _logger->debug("handled {}", context.get_path());
         conn->set_output(_parser.build(context.response()));
-        _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
+        conn->write();
     }
 
     // -------------------- Публичный конструктор --------------------
     Server::Server(int port) : _epoll_fd(-1), _listen_fd(-1), _port(port),
-                               _logger(std::make_unique<Utils::CliTLogger>("Server")),
-                               _consumer(Core::Consumer(_port)), _tp(Core::ThreadPool()),
+                               _logger(std::make_unique<Utils::CliTLogger>("Server", Core::LogLevel::Debug)),
+                               _consumer(Core::Consumer(_port)), _tp(Core::ThreadPool(2)),
                                _router(Http::Router()), _parser(Http::Parser())
     {}
 
@@ -64,14 +68,20 @@ namespace TuWeb {
 
         while (true) {
             if (_consumer.wait() == -1) break;
+            _logger->trace("Read updates");
             auto conns = _consumer.read();
             for (auto& el : conns) {
+                if (el->status() != Core::SocketStatus::READ) {
+                    continue;
+                }
                 std::string_view request = el->get_input();
                 const int request_state = _parser.check(request);
                 if (request_state == 0) {
                     continue;
                 }
+                _logger->debug("Process socket {}", el->get_fd());
 
+                el->set_status(Core::SocketStatus::PROCESS);
                 _tp.add_task(std::bind(&Server::process, this, el));
                 _consumer.write(el);
             } 

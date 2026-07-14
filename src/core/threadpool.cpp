@@ -50,7 +50,7 @@ namespace TuWeb {
                 cap = mx;
             }
             _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
-            _logger->debug("Result threads amount is {}", _config.thread_amount);
+            _logger->trace("Result threads amount is {}", _config.thread_amount);
         }
 
         size_t ThreadPool::size() const noexcept {
@@ -76,7 +76,7 @@ namespace TuWeb {
             for (size_t i = 0; i < _config.thread_amount; ++i) {
                 _threads.emplace_back(&ThreadPool::worker, this);
             }
-            _logger->info("Pool started with {} threads", _config.thread_amount);
+            _logger->debug("Pool started with {} threads", _config.thread_amount);
         }
 
         void ThreadPool::stop() noexcept {
@@ -94,7 +94,7 @@ namespace TuWeb {
             }
 
             _threads.clear();
-            _logger->info("Pool started");
+            _logger->info("Pool stoped");
         }
 
         ThreadPool::~ThreadPool() noexcept {

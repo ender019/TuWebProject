@@ -1,6 +1,7 @@
 #include "server/server.hpp"
 
 #include <arpa/inet.h>
+#include <csignal>
 #include <functional>
 #include <memory>
 #include <netinet/in.h>
@@ -28,6 +29,7 @@ namespace TuWeb {
             auto err = std::get_if<std::string>(&v);
             conn->set_output(_parser.error(std::move(*err)));
             _logger->warn("Incorrect request: {}", err);
+            _consumer.abort(conn);
             return;
         }
         auto req = std::get_if<Http::Request>(&v);
@@ -47,7 +49,9 @@ namespace TuWeb {
                                _logger(std::make_unique<Utils::CliTLogger>("Server", config.log)),
                                _consumer(Core::Consumer(config.port)), _tp(Core::ThreadPool(config.thread_config)),
                                _router(Http::Router()), _parser(Http::Parser())
-    {}
+    {
+        std::signal(SIGINT, [](int){});
+    }
 
     Http::Router& Server::setup_routing() {
         return _router;
@@ -60,7 +64,7 @@ namespace TuWeb {
         _tp.start();
 
         while (true) {
-            if (_consumer.wait() == -1) break;
+            if (_consumer.wait() < 1) break;
             _logger->trace("Read updates");
             auto conns = _consumer.read();
             for (auto& el : conns) {
@@ -77,7 +81,6 @@ namespace TuWeb {
                 el->set_status(Core::SocketStatus::PROCESS);
                 _tp.add_task(std::bind(&Server::process, this, std::move(el)));
             } 
-            _logger->info("Sockets ctreate: {}", Core::LinkSocket::kol);
         }
 
         _tp.stop();
@@ -86,6 +89,7 @@ namespace TuWeb {
 
     Server::~Server() {
         _logger->info("Server shut down");
+        std::signal(SIGINT, SIG_DFL);
         _tp.stop();
         if (_listen_fd != -1) close(_listen_fd);
         if (_epoll_fd != -1) close(_epoll_fd);

@@ -36,3 +36,7 @@ endif()
 
 # Строгие предупреждения (опционально)
 target_compile_options(tuweb PRIVATE -Wall -Wextra -pedantic)
+
+if(ENABLE_ASAN)
+    target_link_libraries(tuweb PRIVATE sanitizers)
+endif()

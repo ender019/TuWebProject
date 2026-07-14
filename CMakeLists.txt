@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Опция для включения/выключения сборки примеров (по умолчанию включена)
 option(BUILD_EXAMPLES "Build example applications" ON)
 option(BUILD_TESTS "Build unit tests" OFF)
+option(ENABLE_ASAN "Enable AddressSanitizer" OFF)
 
 # Библиотека сервера (всегда собирается)
 add_subdirectory(src)
@@ -24,3 +25,19 @@ if(BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+
+add_library(sanitizers INTERFACE)
+
+if(ENABLE_ASAN)
+    target_compile_options(sanitizers INTERFACE
+        -fsanitize=address
+        -fno-omit-frame-pointer
+        -g
+    )
+
+    target_link_options(sanitizers INTERFACE
+        -fsanitize=address
+    )
+endif()
+

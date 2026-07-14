@@ -11,6 +11,7 @@ namespace TuWeb {
             PROCESS,
             WRITE,
             ERROR,
+            CLOSE,
         };
 
         class Socket
@@ -36,8 +37,6 @@ namespace TuWeb {
             std::vector<char> _ibuffer;
             size_t _osize;
             std::vector<char> _obuffer;
-
-            bool _connected;
 
         public:
             explicit LinkSocket(int fd) noexcept;

@@ -13,8 +13,7 @@ namespace TuWeb {
             _fd(fd),
             _status(SocketStatus::READ),
             _isize(0),
-            _osize(0),
-            _connected(true)
+            _osize(0)
         {}
 
         int LinkSocket::get_fd() const noexcept {
@@ -81,7 +80,7 @@ namespace TuWeb {
         }
 
         LinkSocket::~LinkSocket() {
-            if (_connected) close(_fd);
+            close(_fd);
         }
     }
 }

@@ -1,6 +1,7 @@
 #include "core/consumer.hpp"
 
 #include <arpa/inet.h>
+#include <cerrno>
 #include <cstring>
 #include <errno.h>
 #include <memory>
@@ -11,6 +12,7 @@
 
 #include <vector>
 
+#include "core/socket.hpp"
 #include "utils/cli_logger.hpp"
 
 constexpr int MAX_EVENTS = 1024;
@@ -106,7 +108,7 @@ namespace TuWeb {
                                                 &client_len,
                                                 SOCK_NONBLOCK);
                         if (client_fd == -1) {
-                            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EMFILE) break;
                             _logger->error("accept4(): {}", std::strerror(errno));
                             break;
                         }
@@ -115,7 +117,7 @@ namespace TuWeb {
 
                         auto* conn = new LinkSocket(client_fd);
                         epoll_event client_ev{};
-                        client_ev.events = EPOLLIN | EPOLLET;
+                        client_ev.events = EPOLLIN | EPOLLET | EPOLLRDHUP;
                         client_ev.data.ptr = conn;
                         if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, client_fd, &client_ev) == -1) {
                             _logger->error("epoll_ctl(ADD, fd={}): {}", client_fd, std::strerror(errno));
@@ -128,25 +130,24 @@ namespace TuWeb {
                     auto* conn = static_cast<LinkSocket*>(_events[i].data.ptr);
                     uint32_t r_events = _events[i].events;
 
-                    if (r_events & (EPOLLERR | EPOLLHUP)) {
+                    if (r_events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
                         close_connection(conn);
                         continue;
                     }
 
-
+                    int st = conn->read();
+                    if (st < 1) {
+                        close_connection(conn);
+                        continue;
+                    }
                     if (conn->status() == Core::SocketStatus::READ) {
-                        int st = conn->read();
-                        if (st < 1) {
-                            close_connection(conn);
-                            continue;
-                        }
                         _conns.push_back(conn);
                     } else if (conn->status() == Core::SocketStatus::WRITE) {
                         int st = conn->write();
-                        if (st == -1 || st == 1) {
+                        if (st != 0) {
                             close_connection(conn);
                         }
-                    }
+                    } 
                 }
             }
             return 1;
@@ -160,7 +161,7 @@ namespace TuWeb {
 
         int Consumer::write(LinkSocket* conn) noexcept {
             epoll_event mod_ev{};
-            mod_ev.events = EPOLLOUT | EPOLLET;
+            mod_ev.events = EPOLLOUT | EPOLLET | EPOLLRDHUP;
             mod_ev.data.ptr = conn;
             if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->get_fd(), &mod_ev) == -1) {
                 _logger->error("epoll_ctl(MOD, fd={}): {}", conn->get_fd(), std::strerror(errno));

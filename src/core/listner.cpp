@@ -1,4 +1,4 @@
-#include "core/consumer.hpp"
+#include "core/listner.hpp"
 
 #include <arpa/inet.h>
 #include <cerrno>
@@ -19,16 +19,16 @@ constexpr int MAX_EVENTS = 1024;
 
 namespace TuWeb {
     namespace Core {
-        void Consumer::close_connection(LinkSocket* conn) {
+        void Listner::close_connection(LinkSocket* conn) {
             if (!conn) return;
             _logger->trace("closing connection fd={}", conn->get_fd());
             epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->get_fd(), nullptr);
             delete conn;
         }
 
-        Consumer::Consumer(int port) noexcept :
+        Listner::Listner(int port) noexcept :
             _listen_fd(-1), _epoll_fd(-1), _events(MAX_EVENTS),
-            _logger(std::make_unique<Utils::CliTLogger>("Consumer"))
+            _logger(std::make_unique<Utils::CliTLogger>("Listner"))
         {
             _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
             if (_listen_fd == -1) {
@@ -84,7 +84,7 @@ namespace TuWeb {
             }
         }
 
-        int Consumer::wait() noexcept {
+        int Listner::wait() noexcept {
             if (_listen_fd == -1 || _epoll_fd == -1) {
                 _logger->error("server is not initialized");
                 return -1;
@@ -153,13 +153,13 @@ namespace TuWeb {
             return 1;
         }
 
-        std::vector<LinkSocket*> Consumer::read() noexcept {
+        std::vector<LinkSocket*> Listner::read() noexcept {
             std::vector<LinkSocket*> result;
             result.swap(_conns);
             return result;
         }
 
-        int Consumer::write(LinkSocket* conn) noexcept {
+        int Listner::write(LinkSocket* conn) noexcept {
             epoll_event mod_ev{};
             mod_ev.events = EPOLLOUT | EPOLLET | EPOLLRDHUP;
             mod_ev.data.ptr = conn;
@@ -171,12 +171,12 @@ namespace TuWeb {
             return 1;
         }
 
-        int Consumer::abort(LinkSocket* conn) noexcept {
+        int Listner::abort(LinkSocket* conn) noexcept {
             close_connection(conn);
             return 0;
         }
 
-        Consumer::~Consumer() {
+        Listner::~Listner() {
             _logger->info("Server shut down");
             if (_listen_fd != -1) close(_listen_fd);
             if (_epoll_fd != -1) close(_epoll_fd);

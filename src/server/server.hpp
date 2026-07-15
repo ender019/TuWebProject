@@ -2,7 +2,7 @@
 
 #include "core/logger.hpp"
 #include "core/threadpool.hpp"
-#include "core/consumer.hpp"
+#include "core/listner.hpp"
 #include "core/socket.hpp"
 #include "http/parser.hpp"
 #include "http/router.hpp"
@@ -36,7 +36,7 @@ namespace TuWeb {
         SConfig _config;
 
         std::unique_ptr<Core::ITLogger> _logger;
-        Core::Consumer _consumer;
+        Core::Listner _listner;
         Core::ThreadPool _tp;
         Http::Router _router;
         Http::Parser _parser;

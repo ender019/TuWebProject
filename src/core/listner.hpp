@@ -9,7 +9,7 @@
 
 namespace TuWeb {
     namespace Core {
-        class Consumer
+        class Listner
         {
         private:
             int _listen_fd;
@@ -23,16 +23,16 @@ namespace TuWeb {
             void close_connection(LinkSocket* conn);
 
         public:
-            explicit Consumer(int port) noexcept;
-            Consumer(const Consumer &obj) = delete;
-            Consumer& operator=(const Consumer &obj) = delete;
+            explicit Listner(int port) noexcept;
+            Listner(const Listner &obj) = delete;
+            Listner& operator=(const Listner &obj) = delete;
 
             int wait() noexcept;
             std::vector<LinkSocket*> read() noexcept;
             int write(LinkSocket* conn) noexcept;
             int abort(LinkSocket* conn) noexcept;
 
-            ~Consumer();
+            ~Listner();
         };
     }
 }

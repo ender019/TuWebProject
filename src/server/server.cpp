@@ -29,7 +29,7 @@ namespace TuWeb {
             auto err = std::get_if<std::string>(&v);
             conn->set_output(_parser.error(std::move(*err)));
             _logger->warn("Incorrect request: {}", err);
-            _consumer.abort(conn);
+            _listner.abort(conn);
             return;
         }
         auto req = std::get_if<Http::Request>(&v);
@@ -41,13 +41,13 @@ namespace TuWeb {
 
         _logger->debug("handled {}", context.get_path());
         conn->set_output(_parser.build(context.response()));
-        _consumer.write(conn);
+        _listner.write(conn);
     }
 
     // -------------------- Публичный конструктор --------------------
     Server:: Server(SConfig config) : _epoll_fd(-1), _listen_fd(-1), _config(config),
                                _logger(std::make_unique<Utils::CliTLogger>("Server", config.log)),
-                               _consumer(Core::Consumer(config.port)), _tp(Core::ThreadPool(config.thread_config)),
+                               _listner(Core::Listner(config.port)), _tp(Core::ThreadPool(config.thread_config)),
                                _router(Http::Router()), _parser(Http::Parser())
     {
         std::signal(SIGINT, [](int){});
@@ -64,9 +64,9 @@ namespace TuWeb {
         _tp.start();
 
         while (true) {
-            if (_consumer.wait() < 1) break;
+            if (_listner.wait() < 1) break;
             _logger->trace("Read updates");
-            auto conns = _consumer.read();
+            auto conns = _listner.read();
             for (auto& el : conns) {
                 if (el->status() != Core::SocketStatus::READ) {
                     continue;

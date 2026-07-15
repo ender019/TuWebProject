@@ -1,5 +1,5 @@
 SET(HEADERS 
-    core/consumer.hpp
+    core/listner.hpp
     core/socket.hpp
     core/threadpool.hpp
     core/logger.hpp
@@ -12,7 +12,7 @@ SET(HEADERS
 )
 
 SET(SOURCES 
-    core/consumer.cpp
+    core/listner.cpp
     core/socket.cpp
     core/threadpool.cpp
     http/parser.cpp

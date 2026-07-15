@@ -22,7 +22,7 @@ namespace TuWeb {
 
     // -------------------- Приватные методы сервера --------------------
 
-    void Server::process(Core::LinkSocket *conn) {
+    void Server::process(Core::Connection *conn) {
         _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
         auto v = _parser.parse(conn->get_input());
         if (v.index() == 1) {
@@ -68,7 +68,7 @@ namespace TuWeb {
             _logger->trace("Read updates");
             auto conns = _listner.read();
             for (auto& el : conns) {
-                if (el->status() != Core::SocketStatus::READ) {
+                if (el->status() != Core::Connection::Status::READ) {
                     continue;
                 }
                 std::string_view request = el->get_input();
@@ -78,7 +78,7 @@ namespace TuWeb {
                 }
                 _logger->debug("Process socket {}", el->get_fd());
 
-                el->set_status(Core::SocketStatus::PROCESS);
+                el->set_status(Core::Connection::Status::PROCESS);
                 _tp.add_task(std::bind(&Server::process, this, std::move(el)));
             } 
         }

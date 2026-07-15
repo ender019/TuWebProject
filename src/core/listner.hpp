@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "core/logger.hpp"
-#include "core/socket.hpp"
+#include "core/connection.hpp"
 
 namespace TuWeb {
     namespace Core {
@@ -16,11 +16,11 @@ namespace TuWeb {
             int _epoll_fd;
 
             std::vector<epoll_event> _events;
-            std::vector<LinkSocket*> _conns;
+            std::vector<Connection*> _conns;
 
             std::unique_ptr<ITLogger> _logger;
 
-            void close_connection(LinkSocket* conn);
+            void close_connection(Connection* conn);
 
         public:
             explicit Listner(int port) noexcept;
@@ -28,9 +28,9 @@ namespace TuWeb {
             Listner& operator=(const Listner &obj) = delete;
 
             int wait() noexcept;
-            std::vector<LinkSocket*> read() noexcept;
-            int write(LinkSocket* conn) noexcept;
-            int abort(LinkSocket* conn) noexcept;
+            std::vector<Connection*> read() noexcept;
+            int write(Connection* conn) noexcept;
+            int abort(Connection* conn) noexcept;
 
             ~Listner();
         };

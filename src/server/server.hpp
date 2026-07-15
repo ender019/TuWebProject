@@ -3,7 +3,7 @@
 #include "core/logger.hpp"
 #include "core/threadpool.hpp"
 #include "core/listner.hpp"
-#include "core/socket.hpp"
+#include "core/connection.hpp"
 #include "http/parser.hpp"
 #include "http/router.hpp"
 
@@ -46,7 +46,7 @@ namespace TuWeb {
          * @param conn Контекст соединения.
          * @param request_size Размер полного запроса в буфере чтения.
          */
-        void process(Core::LinkSocket *conn);
+        void process(Core::Connection *conn);
 
     public:
         /**

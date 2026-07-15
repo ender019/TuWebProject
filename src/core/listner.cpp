@@ -12,14 +12,13 @@
 
 #include <vector>
 
-#include "core/socket.hpp"
 #include "utils/cli_logger.hpp"
 
 constexpr int MAX_EVENTS = 1024;
 
 namespace TuWeb {
     namespace Core {
-        void Listner::close_connection(LinkSocket* conn) {
+        void Listner::close_connection(Connection* conn) {
             if (!conn) return;
             _logger->trace("closing connection fd={}", conn->get_fd());
             epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->get_fd(), nullptr);
@@ -115,7 +114,7 @@ namespace TuWeb {
 
                         _logger->trace("Accepted connection (fd={})", client_fd);
 
-                        auto* conn = new LinkSocket(client_fd);
+                        auto* conn = new Connection(client_fd);
                         epoll_event client_ev{};
                         client_ev.events = EPOLLIN | EPOLLET | EPOLLRDHUP;
                         client_ev.data.ptr = conn;
@@ -127,7 +126,7 @@ namespace TuWeb {
                     }
                 } else {
                     // Клиентское соединение
-                    auto* conn = static_cast<LinkSocket*>(_events[i].data.ptr);
+                    auto* conn = static_cast<Connection*>(_events[i].data.ptr);
                     uint32_t r_events = _events[i].events;
 
                     if (r_events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
@@ -140,9 +139,9 @@ namespace TuWeb {
                         close_connection(conn);
                         continue;
                     }
-                    if (conn->status() == Core::SocketStatus::READ) {
+                    if (conn->status() == Core::Connection::Status::READ) {
                         _conns.push_back(conn);
-                    } else if (conn->status() == Core::SocketStatus::WRITE) {
+                    } else if (conn->status() == Core::Connection::Status::WRITE) {
                         int st = conn->write();
                         if (st != 0) {
                             close_connection(conn);
@@ -153,13 +152,13 @@ namespace TuWeb {
             return 1;
         }
 
-        std::vector<LinkSocket*> Listner::read() noexcept {
-            std::vector<LinkSocket*> result;
+        std::vector<Connection*> Listner::read() noexcept {
+            std::vector<Connection*> result;
             result.swap(_conns);
             return result;
         }
 
-        int Listner::write(LinkSocket* conn) noexcept {
+        int Listner::write(Connection* conn) noexcept {
             epoll_event mod_ev{};
             mod_ev.events = EPOLLOUT | EPOLLET | EPOLLRDHUP;
             mod_ev.data.ptr = conn;
@@ -171,7 +170,7 @@ namespace TuWeb {
             return 1;
         }
 
-        int Listner::abort(LinkSocket* conn) noexcept {
+        int Listner::abort(Connection* conn) noexcept {
             close_connection(conn);
             return 0;
         }

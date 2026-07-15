@@ -1,6 +1,6 @@
 SET(HEADERS 
     core/listner.hpp
-    core/socket.hpp
+    core/connection.hpp
     core/threadpool.hpp
     core/logger.hpp
     http/http.hpp
@@ -13,7 +13,7 @@ SET(HEADERS
 
 SET(SOURCES 
     core/listner.cpp
-    core/socket.cpp
+    core/connection.cpp
     core/threadpool.cpp
     http/parser.cpp
     http/context.cpp

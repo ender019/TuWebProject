@@ -1,4 +1,4 @@
-#include "core/socket.hpp"
+#include "core/connection.hpp"
 
 #include <cerrno>
 #include <string>
@@ -8,28 +8,28 @@ constexpr size_t READ_CHUNK = 4096;
 
 namespace TuWeb {
     namespace Core {
-        LinkSocket::LinkSocket(int fd) noexcept:
+        Connection::Connection(int fd) noexcept:
             _epol_fd(-1),
             _fd(fd),
-            _status(SocketStatus::READ),
+            _status(Connection::Status::READ),
             _isize(0),
             _osize(0)
         {}
 
-        int LinkSocket::get_fd() const noexcept {
+        int Connection::get_fd() const noexcept {
             return _fd;
         }
 
-        SocketStatus LinkSocket::status() const noexcept {
+        Connection::Status Connection::status() const noexcept {
             return _status;
         }
 
-        int LinkSocket::set_status(SocketStatus status) noexcept {
+        int Connection::set_status(Connection::Status status) noexcept {
             _status = status;
             return 1;
         }
 
-        int LinkSocket::read() noexcept {
+        int Connection::read() noexcept {
             _ibuffer.resize(_isize + READ_CHUNK);
             ssize_t n = ::read(_fd,
                              _ibuffer.data() + _isize,
@@ -49,7 +49,7 @@ namespace TuWeb {
             return n;
         }
 
-        int LinkSocket::write() noexcept {
+        int Connection::write() noexcept {
             while (_osize < _obuffer.size()) {
                 ssize_t n = ::write(_fd,
                                   _obuffer.data() + _osize,
@@ -70,16 +70,16 @@ namespace TuWeb {
             return 0;
         }
 
-        std::string_view LinkSocket::get_input() const noexcept {
+        std::string_view Connection::get_input() const noexcept {
             return std::string_view(_ibuffer.data(), _isize);
         }
 
-        void LinkSocket::set_output(std::string&& buf) noexcept {
+        void Connection::set_output(std::string&& buf) noexcept {
             _obuffer.assign(buf.begin(), buf.end());
-            _status = SocketStatus::WRITE;
+            _status = Connection::Status::WRITE;
         }
 
-        LinkSocket::~LinkSocket() {
+        Connection::~Connection() {
             close(_fd);
         }
     }

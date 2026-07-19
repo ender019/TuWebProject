@@ -18,13 +18,6 @@ constexpr int MAX_EVENTS = 1024;
 
 namespace TuWeb {
     namespace Core {
-        void Listner::close_connection(Connection* conn) {
-            if (!conn) return;
-            _logger->trace("closing connection fd={}", conn->get_fd());
-            epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->get_fd(), nullptr);
-            delete conn;
-        }
-
         Listner::Listner(int port) noexcept :
             _listen_fd(-1), _epoll_fd(-1), _events(MAX_EVENTS),
             _logger(std::make_unique<Utils::CliTLogger>("Listner"))
@@ -97,86 +90,38 @@ namespace TuWeb {
             }
             for (int i = 0; i < nfds; ++i) {
                 // Для слушающего сокета мы положили fd, для клиентских — указатель
-                if (_events[i].data.fd == _listen_fd) {
-                    // Принимаем все ожидающие соединения
-                    while (true) {
-                        sockaddr_in client_addr{};
-                        socklen_t client_len = sizeof(client_addr);
-                        int client_fd = accept4(_listen_fd,
-                                                reinterpret_cast<sockaddr*>(&client_addr),
-                                                &client_len,
-                                                SOCK_NONBLOCK);
-                        if (client_fd == -1) {
-                            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EMFILE) break;
-                            _logger->error("accept4(): {}", std::strerror(errno));
-                            break;
-                        }
-
-                        _logger->trace("Accepted connection (fd={})", client_fd);
-
-                        auto* conn = new Connection(client_fd);
-                        epoll_event client_ev{};
-                        client_ev.events = EPOLLIN | EPOLLET | EPOLLRDHUP;
-                        client_ev.data.ptr = conn;
-                        if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, client_fd, &client_ev) == -1) {
-                            _logger->error("epoll_ctl(ADD, fd={}): {}", client_fd, std::strerror(errno));
-                            close_connection(conn);
-                            continue;
-                        }
-                    }
-                } else {
-                    // Клиентское соединение
-                    auto* conn = static_cast<Connection*>(_events[i].data.ptr);
-                    uint32_t r_events = _events[i].events;
-
-                    if (r_events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
-                        close_connection(conn);
-                        continue;
+                if (_events[i].data.fd != _listen_fd) {
+                    _logger->warn("Unknown socket event");
+                    continue;
+                }
+                // Принимаем все ожидающие соединения
+                while (true) {
+                    sockaddr_in client_addr{};
+                    socklen_t client_len = sizeof(client_addr);
+                    int client_fd = accept4(_listen_fd,
+                                            reinterpret_cast<sockaddr*>(&client_addr),
+                                            &client_len,
+                                            SOCK_NONBLOCK);
+                    if (client_fd == -1) {
+                        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EMFILE) break;
+                        _logger->error("accept4(): {}", std::strerror(errno));
+                        break;
                     }
 
-                    int st = conn->read();
-                    if (st < 1) {
-                        close_connection(conn);
-                        continue;
-                    }
-                    if (conn->status() == Core::Connection::Status::READ) {
-                        _conns.push_back(conn);
-                    } else if (conn->status() == Core::Connection::Status::WRITE) {
-                        int st = conn->write();
-                        if (st != 0) {
-                            close_connection(conn);
-                        }
-                    } 
+                    _logger->trace("Accepted connection (fd={})", client_fd);
                 }
             }
             return 1;
         }
 
-        std::vector<Connection*> Listner::read() noexcept {
-            std::vector<Connection*> result;
+        std::vector<int> Listner::get() noexcept {
+            std::vector<int> result;
             result.swap(_conns);
             return result;
         }
 
-        int Listner::write(Connection* conn) noexcept {
-            epoll_event mod_ev{};
-            mod_ev.events = EPOLLOUT | EPOLLET | EPOLLRDHUP;
-            mod_ev.data.ptr = conn;
-            if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->get_fd(), &mod_ev) == -1) {
-                _logger->error("epoll_ctl(MOD, fd={}): {}", conn->get_fd(), std::strerror(errno));
-                close_connection(conn);
-                return -1;  // соединение закрыто
-            }
-            return 1;
-        }
-
-        int Listner::abort(Connection* conn) noexcept {
-            close_connection(conn);
-            return 0;
-        }
-
         Listner::~Listner() {
-            _logger->info("Server shut down");
+            _logger->info("Listner shut down");
             if (_listen_fd != -1) close(_listen_fd);
             if (_epoll_fd != -1) close(_epoll_fd);
         }

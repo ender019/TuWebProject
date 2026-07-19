@@ -16,11 +16,9 @@ namespace TuWeb {
             int _epoll_fd;
 
             std::vector<epoll_event> _events;
-            std::vector<Connection*> _conns;
+            std::vector<int> _conns;
 
             std::unique_ptr<ITLogger> _logger;
-
-            void close_connection(Connection* conn);
 
         public:
             explicit Listner(int port) noexcept;
@@ -28,9 +26,7 @@ namespace TuWeb {
             Listner& operator=(const Listner &obj) = delete;
 
             int wait() noexcept;
-            std::vector<Connection*> read() noexcept;
-            int write(Connection* conn) noexcept;
-            int abort(Connection* conn) noexcept;
+            std::vector<int> get() noexcept;
 
             ~Listner();
         };

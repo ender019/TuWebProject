@@ -9,6 +9,7 @@ SET(HEADERS
     http/router.hpp
     server/server.hpp   # заголовки можно добавлять для отображения в IDE
     utils/cli_logger.hpp
+    utils/ring_buffer.hpp
 )
 
 SET(SOURCES 
@@ -20,6 +21,7 @@ SET(SOURCES
     http/router.cpp
     server/server.cpp
     utils/cli_logger.cpp
+    utils/ring_buffer.cpp
 )
 
 # Исходники библиотеки

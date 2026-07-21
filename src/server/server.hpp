@@ -37,16 +37,11 @@ namespace TuWeb {
 
         std::unique_ptr<Core::ITLogger> _logger;
         Core::Listner _listner;
-        Core::ThreadPool _tp;
+        Core::WorkerPool _tp;
         Http::Router _router;
         Http::Parser _parser;
 
-        /**
-         * @brief Обработать полностью прочитанный HTTP-запрос.
-         * @param conn Контекст соединения.
-         * @param request_size Размер полного запроса в буфере чтения.
-         */
-        void process(Core::Connection *conn);
+        int process(Core::Connection *conn) const noexcept;
 
     public:
         /**

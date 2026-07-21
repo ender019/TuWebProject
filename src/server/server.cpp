@@ -22,32 +22,39 @@ namespace TuWeb {
 
     // -------------------- Приватные методы сервера --------------------
 
-    void Server::process(Core::Connection *conn) {
-        _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
-        auto v = _parser.parse(conn->get_input());
-        if (v.index() == 1) {
-            auto err = std::get_if<std::string>(&v);
-            conn->set_output(_parser.error(std::move(*err)));
-            _logger->warn("Incorrect request: {}", err);
-            _listner.abort(conn);
-            return;
+    int Server::process(Core::Connection *conn) const noexcept {
+        auto err = _parser.parse(conn);
+        if (err) {
+            _parser.error(conn, std::move(*err));
+            _logger->warn("Incorrect request: {}", *err);
+            return -1;
         }
-        auto req = std::get_if<Http::Request>(&v);
-        Http::Context context(std::move(*req));
-        if (!context.has_error()) {
+        _logger->debug("Process socket {}", conn->get_fd());
+
+        conn->set_status(Core::Connection::Status::PROCESS);
+        _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
+        auto ctx = _parser.get_context(conn);
+        if (!ctx) {
+            _parser.error(conn, "");
+            _logger->warn("Incorrect request: can`t get context");
+            return -1;
+        }
+        if (!ctx->has_error()) {
 //            _logger->info("handle {}", context.get_path());
-            _router.handle(context);
+            _router.handle(*ctx);
         }
 
-        _logger->debug("handled {}", context.get_path());
-        conn->set_output(_parser.build(context.response()));
-        _listner.write(conn);
+        _logger->debug("handled {}", ctx->get_path());
+        _parser.build(conn, *ctx);
+        conn->set_status(Core::Connection::Status::WRITE);
+        return 1;
     }
 
     // -------------------- Публичный конструктор --------------------
-    Server:: Server(SConfig config) : _epoll_fd(-1), _listen_fd(-1), _config(config),
+    Server::Server(SConfig config) : _epoll_fd(-1), _listen_fd(-1), _config(config),
                                _logger(std::make_unique<Utils::CliTLogger>("Server", config.log)),
-                               _listner(Core::Listner(config.port)), _tp(Core::ThreadPool(config.thread_config)),
+                               _listner(Core::Listner(config.port)),
+                               _tp(Core::WorkerPool(std::bind(&Server::process, this, std::placeholders::_1))),
                                _router(Http::Router()), _parser(Http::Parser())
     {
         std::signal(SIGINT, [](int){});
@@ -63,26 +70,9 @@ namespace TuWeb {
         _logger->info("Server launch on port {}", _config.port);
         _tp.start();
 
-        while (true) {
-            if (_listner.wait() < 1) break;
-            _logger->trace("Read updates");
-            auto conns = _listner.read();
-            for (auto& el : conns) {
-                if (el->status() != Core::Connection::Status::READ) {
-                    continue;
-                }
-                std::string_view request = el->get_input();
-                const int request_state = _parser.check(request);
-                if (request_state == 0) {
-                    continue;
-                }
-                _logger->debug("Process socket {}", el->get_fd());
-
-                el->set_status(Core::Connection::Status::PROCESS);
-                _tp.add_task(std::bind(&Server::process, this, std::move(el)));
-            } 
+        while (_listner.wait() == 1) {
+            _tp.push(_listner.get());
         }
-
         _tp.stop();
         return 0;
     }

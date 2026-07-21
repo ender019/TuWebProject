@@ -6,11 +6,12 @@
 
 namespace TuWeb {
     namespace Core {
-        void EventLoop::close_connection(Connection* conn) noexcept{
+        void EventLoop::close_connection(Connection* conn) noexcept {
             if (!conn) return;
             _logger->trace("closing connection fd={}", conn->get_fd());
             epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->get_fd(), nullptr);
             delete conn;
+            _active_conns--;
         }
 
         int EventLoop::wait() noexcept {
@@ -54,7 +55,7 @@ namespace TuWeb {
 
         int EventLoop::set_mod(Connection* conn, EpollMod mod) noexcept {
             epoll_event mod_ev{};
-            mod_ev.events = mod;
+            mod_ev.events = (uint32_t)mod;
             mod_ev.data.ptr = conn;
             if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->get_fd(), &mod_ev) == -1) {
                 _logger->error("epoll_ctl(MOD, fd={}): {}", conn->get_fd(), std::strerror(errno));
@@ -65,29 +66,8 @@ namespace TuWeb {
         }
 
 
-        void EventLoop::process(Connection* conn) noexcept {
-            _logger->trace("[request] fd{}\n{}", conn->get_fd(), conn->get_input());
-            auto v = _parser.parse(conn->get_input());
-            if (v.index() == 1) {
-                auto err = std::get_if<std::string>(&v);
-                conn->set_output(_parser.error(std::move(*err)));
-                _logger->warn("Incorrect request: {}", err);
-                close_connection(conn);
-                return;
-            }
-            auto req = std::get_if<Http::Request>(&v);
-            Http::Context context(std::move(*req));
-            if (!context.has_error()) {
-    //            _logger->info("handle {}", context.get_path());
-                _router.handle(context);
-            }
-
-            _logger->debug("handled {}", context.get_path());
-            conn->set_output(_parser.build(context.response()));
-        }
-
-
-        EventLoop::EventLoop() noexcept: _epoll_fd(-1)
+        EventLoop::EventLoop(std::function<int(Connection*)> processor) noexcept :
+            _epoll_fd(-1), _active_conns(0), _processor(processor)
         {
             _epoll_fd = epoll_create1(0);
             if (_epoll_fd == -1) {
@@ -96,7 +76,12 @@ namespace TuWeb {
             }
         }
 
+        size_t EventLoop::active_connections() const noexcept {
+            return _active_conns;
+        }
+
         void EventLoop::add(std::vector<int> fds) noexcept {
+            _active_conns += fds.size();
             for (auto &client_fd: fds) {
                 auto* conn = new Connection(client_fd);
                 epoll_event client_ev{};
@@ -111,23 +96,16 @@ namespace TuWeb {
         }
 
         void EventLoop::run() noexcept {
-            while (true) {
-                wait();
-                for (auto& el : _conns) {
-                    if (el->status() != Core::Connection::Status::READ) {
+            while (wait() == 1) {
+                for (auto& conn : _conns) {
+                    if (conn->status() != Core::Connection::Status::READ) {
                         continue;
                     }
-                    std::string_view request = el->get_input();
-                    const int request_state = _parser.check(request);
-                    if (request_state == 0) {
+                    if (_processor(conn) != 1) {
+                        close_connection(conn);
                         continue;
                     }
-                    _logger->debug("Process socket {}", el->get_fd());
-
-                    el->set_status(Core::Connection::Status::PROCESS);
-                    process(el);
-                    el->set_status(Core::Connection::Status::WRITE);
-                    set_mod(el, EpollMod::WRITE);
+                    set_mod(conn, EpollMod::WRITE);
                 } 
             }
         }

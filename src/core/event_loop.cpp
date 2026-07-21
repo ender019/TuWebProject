@@ -1,11 +1,19 @@
 #include "core/event_loop.hpp"
 
 #include <cstring>
+#include <memory>
 #include <sys/epoll.h>
 #include <unistd.h>
+#include <utility>
+
+#include "utils/cli_logger.hpp"
 
 namespace TuWeb {
     namespace Core {
+        namespace {
+            constexpr std::size_t max_events = 1024;
+        }
+
         void EventLoop::close_connection(Connection* conn) noexcept {
             if (!conn) return;
             _logger->trace("closing connection fd={}", conn->get_fd());
@@ -44,9 +52,11 @@ namespace TuWeb {
                 if (conn->status() == Core::Connection::Status::READ) {
                     _conns.push_back(conn);
                 } else if (conn->status() == Core::Connection::Status::WRITE) {
-                    int st = conn->write();
-                    if (st != 0) {
+                    const int st = conn->write();
+                    if (st == -1) {
                         close_connection(conn);
+                    } else if (st == 1) {
+                        conn->set_status(Core::Connection::Status::READ);
                     }
                 }
             }
@@ -67,7 +77,9 @@ namespace TuWeb {
 
 
         EventLoop::EventLoop(std::function<int(Connection*)> processor) noexcept :
-            _epoll_fd(-1), _active_conns(0), _processor(processor)
+            _epoll_fd(-1), _events(max_events), _active_conns(0),
+            _processor(std::move(processor)),
+            _logger(std::make_unique<Utils::CliTLogger>("EventLoop"))
         {
             _epoll_fd = epoll_create1(0);
             if (_epoll_fd == -1) {
@@ -97,15 +109,19 @@ namespace TuWeb {
 
         void EventLoop::run() noexcept {
             while (wait() == 1) {
-                for (auto& conn : _conns) {
+                std::vector<Connection*> ready_connections;
+                ready_connections.swap(_conns);
+
+                for (Connection* conn : ready_connections) {
                     if (conn->status() != Core::Connection::Status::READ) {
                         continue;
                     }
-                    if (_processor(conn) != 1) {
+                    const int process_status = _processor(conn);
+                    if (process_status == -1) {
                         close_connection(conn);
                         continue;
                     }
-                    set_mod(conn, EpollMod::WRITE);
+                    set_mod(conn, process_status == 0 ? EpollMod::READ : EpollMod::WRITE);
                 } 
             }
         }
@@ -115,4 +131,3 @@ namespace TuWeb {
         }
     }
 }
-

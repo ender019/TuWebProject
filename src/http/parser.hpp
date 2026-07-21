@@ -27,9 +27,9 @@ namespace TuWeb {
             /**
              * @brief Продолжить последовательный разбор HTTP-запроса.
              * @param conn Соединение с входным буфером и состоянием запроса.
-             * @return Текст ошибки либо std::nullopt, если данных пока недостаточно или запрос готов.
+             * @return 1, если запрос готов; 0, если нужны данные; -1 при ошибке.
              */
-            std::optional<std::string> parse(Core::Connection *conn) const noexcept;
+            int parse(Core::Connection *conn) const noexcept;
 
             /**
              * @brief Извлечь контекст полностью разобранного запроса.

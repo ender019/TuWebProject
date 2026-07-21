@@ -22,11 +22,11 @@ namespace TuWeb {
             Core::ThreadPool::TPConfig thread_config;
         };
 
-        constexpr static SConfig DefaultSConfig {
-            .host = "0.0.0.0",
-            .port = 8080,
-            .log = Core::LogLevel::Info,
-            .thread_config = Core::ThreadPool::DefaultTPConfig
+        constexpr static SConfig DefaultSConfig{
+            "0.0.0.0",
+            8080,
+            Core::LogLevel::Info,
+            Core::ThreadPool::DefaultTPConfig
         };
 
     private:

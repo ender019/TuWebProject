@@ -25,10 +25,7 @@ namespace TuWeb {
                 Core::LogLevel log;
             };
 
-            constexpr static TPConfig DefaultTPConfig {
-                .thread_amount = 0,
-                .log = Core::LogLevel::Info
-            };
+            constexpr static TPConfig DefaultTPConfig{0, Core::LogLevel::Info};
 
         private:
             /**
@@ -91,10 +88,7 @@ namespace TuWeb {
                 Core::LogLevel log;
             };
 
-            constexpr static WPConfig DefaultWPConfig {
-                .thread_amount = 0,
-                .log = Core::LogLevel::Info
-            };
+            constexpr static WPConfig DefaultWPConfig{0, Core::LogLevel::Info};
 
         private:
             /**
@@ -105,7 +99,7 @@ namespace TuWeb {
             WPConfig _config;
             
             std::vector<std::thread> _threads;
-            std::vector<EventLoop> _loops;
+            std::vector<std::unique_ptr<EventLoop>> _loops;
             bool _active;
 
             std::condition_variable _cv;

@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "core/logger.hpp"
-#include "core/connection.hpp"
 
 namespace TuWeb {
     namespace Core {

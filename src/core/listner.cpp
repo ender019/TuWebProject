@@ -107,6 +107,7 @@ namespace TuWeb {
                         _logger->error("accept4(): {}", std::strerror(errno));
                         break;
                     }
+                    _conns.push_back(client_fd);
 
                     _logger->trace("Accepted connection (fd={})", client_fd);
                 }

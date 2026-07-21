@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <any>
 #include <cctype>
-#include <exception>
 #include <limits>
 #include <sstream>
 #include <utility>
@@ -11,21 +10,6 @@
 namespace TuWeb {
     namespace Http {
         namespace {
-            std::string trim(std::string_view value) {
-                auto begin = value.begin();
-                auto end = value.end();
-
-                while (begin != end && std::isspace(static_cast<unsigned char>(*begin))) {
-                    ++begin;
-                }
-
-                while (begin != end && std::isspace(static_cast<unsigned char>(*(end - 1)))) {
-                    --end;
-                }
-
-                return std::string(begin, end);
-            }
-
             std::string_view trim_view(std::string_view value) {
                 while (!value.empty() &&
                        std::isspace(static_cast<unsigned char>(value.front()))) {
@@ -116,10 +100,9 @@ namespace TuWeb {
             ) {
                 body_size = 0;
 
-                for (const auto& header : headers) {
-                    if (same_header_name(header.first, "Content-Length")) {
-                        return parse_size(trim_view(header.second), body_size);
-                    }
+                auto it = headers.find("Content-Length");
+                if (it != headers.end()) {
+                    return parse_size(it->second, body_size);
                 }
 
                 return true;
@@ -170,92 +153,89 @@ namespace TuWeb {
         // -------------------------- Parser ----------------------------- //
         /////////////////////////////////////////////////////////////////////
 
-        std::optional<std::string> Parser::parse(Core::Connection *conn) const noexcept {
+        int Parser::parse(Core::Connection *conn) const noexcept {
             if (conn == nullptr) {
-                return "connection is null";
+                return -1;
             }
 
-            try {
-                Request* request = std::any_cast<Request>(&conn->get_context());
-                if (request == nullptr) {
-                    conn->update_context(Request{});
-                    request = std::any_cast<Request>(&conn->get_context());
+            Request* request = std::any_cast<Request>(&conn->get_context());
+            if (request == nullptr) {
+                conn->update_context(Request{});
+                request = std::any_cast<Request>(&conn->get_context());
+            }
+
+            const std::string ibuf = conn->get_input();
+            std::string_view input(ibuf);
+
+            switch (request->pstatus) {
+            case ParseStatus::Method: {
+                const std::size_t delimiter = input.find(' ');
+                if (delimiter == std::string::npos) {
+                    return input.find('\n') == std::string::npos ? 0 : -1;
+                }
+                if (delimiter == 0 || input.substr(0, delimiter).find_first_of("\r\n\t") !=
+                                          std::string::npos) {
+                    return -1;
                 }
 
-                const std::string input = conn->get_input();
+                request->method = method_from_string(input.substr(0, delimiter));
+                conn->consume_input(delimiter + 1);
+                input.remove_prefix(delimiter + 1);
+                request->pstatus = ParseStatus::Path;
+                [[fallthrough]];
+            }
 
-                switch (request->pstatus) {
-                case ParseStatus::Method: {
-                    const std::size_t delimiter = input.find(' ');
-                    if (delimiter == std::string::npos) {
-                        return input.find('\n') == std::string::npos
-                            ? std::nullopt
-                            : std::optional<std::string>("invalid HTTP method");
-                    }
-                    if (delimiter == 0 || input.substr(0, delimiter).find_first_of("\r\n\t") !=
-                                              std::string::npos) {
-                        return "invalid HTTP method";
-                    }
-
-                    request->method = method_from_string(
-                        std::string_view(input).substr(0, delimiter)
-                    );
-                    conn->consume_input(delimiter + 1);
-                    request->pstatus = ParseStatus::Path;
+            case ParseStatus::Path: {
+                const std::size_t delimiter = input.find(' ');
+                if (delimiter == std::string::npos) {
+                    return input.find('\n') == std::string::npos ? 0 : -1;
+                }
+                if (delimiter == 0 || input.substr(0, delimiter).find_first_of("\r\n\t") !=
+                                          std::string::npos) {
+                    return -1;
                 }
 
-                case ParseStatus::Path: {
-                    const std::size_t delimiter = input.find(' ');
-                    if (delimiter == std::string::npos) {
-                        return input.find('\n') == std::string::npos
-                            ? std::nullopt
-                            : std::optional<std::string>("invalid request target");
-                    }
-                    if (delimiter == 0 || input.substr(0, delimiter).find_first_of("\r\n\t") !=
-                                              std::string::npos) {
-                        return "invalid request target";
-                    }
-
-                    const std::string_view target(input.data(), delimiter);
-                    const std::size_t query_begin = target.find('?');
-                    request->path = std::string(target.substr(0, query_begin));
-                    if (request->path.empty()) {
-                        return "invalid request target";
-                    }
-                    if (query_begin != std::string_view::npos) {
-                        parse_query_string(target.substr(query_begin + 1), request->queries);
-                    }
-
-                    conn->consume_input(delimiter + 1);
-                    request->pstatus = ParseStatus::Version;
+                std::string_view target = input.substr(0, delimiter);
+                const std::size_t query_begin = target.find('?');
+                request->path = std::string(target.substr(0, query_begin));
+                if (request->path.empty()) {
+                    return -1;
+                }
+                if (query_begin != std::string_view::npos) {
+                    parse_query_string(target.substr(query_begin + 1), request->queries);
                 }
 
-                case ParseStatus::Version: {
-                    const std::size_t line_end = input.find('\n');
-                    if (line_end == std::string::npos) {
-                        return std::nullopt;
-                    }
+                conn->consume_input(delimiter + 1);
+                input.remove_prefix(delimiter + 1);
+                request->pstatus = ParseStatus::Version;
+                [[fallthrough]];
+            }
 
-                    std::string_view version(input.data(), line_end);
-                    if (!version.empty() && version.back() == '\r') {
-                        version.remove_suffix(1);
-                    }
-                    if (version != "HTTP/1.0" && version != "HTTP/1.1") {
-                        return "unsupported HTTP version";
-                    }
-
-                    request->version = std::string(version);
-                    conn->consume_input(line_end + 1);
-                    request->pstatus = ParseStatus::Headers;
+            case ParseStatus::Version: {
+                const std::size_t line_end = input.find('\n');
+                if (line_end == std::string::npos) {
+                    return 0;
                 }
 
-                case ParseStatus::Headers: {
-                    const std::size_t line_end = input.find('\n');
-                    if (line_end == std::string::npos) {
-                        return std::nullopt;
-                    }
+                std::string_view version = input.substr(0, line_end);
+                if (!version.empty() && version.back() == '\r') {
+                    version.remove_suffix(1);
+                }
+                if (version != "HTTP/1.0" && version != "HTTP/1.1") {
+                    return -1;
+                }
 
-                    std::string_view line(input.data(), line_end);
+                request->version = std::string(version);
+                conn->consume_input(line_end + 1);
+                input.remove_prefix(line_end + 1);
+                request->pstatus = ParseStatus::Headers;
+                [[fallthrough]];
+            }
+
+            case ParseStatus::Headers: {
+                std::size_t line_end = input.find('\n');
+                while (line_end != std::string::npos) {
+                    std::string_view line = input.substr(0, line_end);
                     if (!line.empty() && line.back() == '\r') {
                         line.remove_suffix(1);
                     }
@@ -263,52 +243,64 @@ namespace TuWeb {
                     if (line.empty()) {
                         std::size_t body_size = 0;
                         if (!parse_content_length(request->headers, body_size)) {
-                            return "invalid Content-Length header";
+                            return -1;
                         }
 
                         conn->consume_input(line_end + 1);
+                        input.remove_prefix(line_end + 1);
                         request->pstatus = body_size == 0
                             ? ParseStatus::Ready
                             : ParseStatus::Body;
+                        break;
                     }
 
                     const std::size_t colon = line.find(':');
                     if (colon == std::string_view::npos) {
-                        return "invalid HTTP header";
+                        return -1;
                     }
 
-                    const std::string name = trim(line.substr(0, colon));
+                    const std::string name(trim_view(line.substr(0, colon)));
                     if (name.empty() || name.find_first_of(" \t\r\n") != std::string::npos) {
-                        return "invalid HTTP header name";
+                        return -1;
                     }
 
                     // Заголовок сохраняется только после полной проверки строки.
-                    request->headers[name] = trim(line.substr(colon + 1));
+                    request->headers[name] = std::string(trim_view(line.substr(colon + 1)));
                     conn->consume_input(line_end + 1);
+                    input.remove_prefix(line_end + 1);
+                    line_end = input.find('\n');
                 }
 
-                case ParseStatus::Body: {
-                    std::size_t body_size = 0;
-                    if (!parse_content_length(request->headers, body_size)) {
-                        return "invalid Content-Length header";
-                    }
-                    if (input.size() < body_size) {
-                        return std::nullopt;
-                    }
-
-                    // Берём ровно Content-Length байтов, оставляя следующий запрос в буфере.
-                    request->body.assign(input.data(), body_size);
-                    conn->consume_input(body_size);
-                    request->pstatus = ParseStatus::Ready;
+                if (request->pstatus == ParseStatus::Headers) {
+                    return 0;
                 }
-
-                case ParseStatus::Ready: break;
+                if (request->pstatus == ParseStatus::Ready) {
+                    return 1;
                 }
-            } catch (const std::exception& exception) {
-                return exception.what();
+                [[fallthrough]];
             }
 
-            return std::nullopt;
+            case ParseStatus::Body: {
+                std::size_t body_size = 0;
+                if (!parse_content_length(request->headers, body_size)) {
+                    return -1;
+                }
+                if (input.size() < body_size) {
+                    return 0;
+                }
+
+                // Берём ровно Content-Length байтов, оставляя следующий запрос в буфере.
+                request->body.assign(input.data(), body_size);
+                conn->consume_input(body_size);
+                request->pstatus = ParseStatus::Ready;
+                [[fallthrough]];
+            }
+
+            case ParseStatus::Ready:
+                return 1;
+            }
+
+            return 1;
         }
 
         std::optional<Context> Parser::get_context(Core::Connection *conn) const noexcept {

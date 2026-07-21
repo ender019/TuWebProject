@@ -23,11 +23,14 @@ namespace TuWeb {
     // -------------------- Приватные методы сервера --------------------
 
     int Server::process(Core::Connection *conn) const noexcept {
-        auto err = _parser.parse(conn);
-        if (err) {
-            _parser.error(conn, std::move(*err));
-            _logger->warn("Incorrect request: {}", *err);
+        const int parse_status = _parser.parse(conn);
+        if (parse_status == -1) {
+            std::string error = "Invalid HTTP request";
+            _logger->warn("Incorrect request: {}", error);
+            _parser.error(conn, std::move(error));
             return -1;
+        } else if (parse_status == 0) {
+            return 0;
         }
         _logger->debug("Process socket {}", conn->get_fd());
 
@@ -86,4 +89,3 @@ namespace TuWeb {
     }
 
 } // namespace TuWeb
-

@@ -118,7 +118,7 @@ namespace TuWeb {
             }
             _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
             _logger->trace("Result threads amount is {}", _config.thread_amount);
-            for (size_t i = 0; i < _config.thread_amount; ++i) _loops.push_back(EventLoop(_prc));
+            for (size_t i = 0; i < _config.thread_amount; ++i) _loops.push_back(std::make_unique<EventLoop>(_prc));
         }
 
         size_t WorkerPool::size() const noexcept {
@@ -130,10 +130,10 @@ namespace TuWeb {
             std::vector<size_t> load(_config.thread_amount);
             size_t el = 0;
             for (size_t i = 0; i < _config.thread_amount; ++i) {
-                load[i] = _loops[i].active_connections();
+                load[i] = _loops[i]->active_connections();
                 if (load[el] > load[i]) el = i;
             }
-            _loops[el].add(idx);
+            _loops[el]->add(idx);
         }
 
         void WorkerPool::start() noexcept {
@@ -144,7 +144,7 @@ namespace TuWeb {
 
             _active = true;
             for (size_t i = 0; i < _config.thread_amount; ++i) {
-                _threads.emplace_back(&EventLoop::run, &_loops[i]);
+                _threads.emplace_back(&EventLoop::run, _loops[i].get());
             }
             _logger->debug("Pool started with {} threads", _config.thread_amount);
         }

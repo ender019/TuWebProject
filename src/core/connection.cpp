@@ -1,19 +1,22 @@
 #include "core/connection.hpp"
 
 #include <cerrno>
+#include <cstddef>
 #include <string>
 #include <unistd.h>
 
-constexpr size_t READ_CHUNK = 4096;
+constexpr std::size_t CHUNK_SIZE = 4096;
 
 namespace TuWeb {
     namespace Core {
+        /////////////////////////////////////////////////////////////////////
+        // ------------------------ Connection --------------------------- //
+        /////////////////////////////////////////////////////////////////////
+
         Connection::Connection(int fd) noexcept:
             _epol_fd(-1),
             _fd(fd),
-            _status(Connection::Status::READ),
-            _isize(0),
-            _osize(0)
+            _status(Connection::Status::READ)
         {}
 
         int Connection::get_fd() const noexcept {
@@ -30,56 +33,72 @@ namespace TuWeb {
         }
 
         int Connection::read() noexcept {
-            _ibuffer.resize(_isize + READ_CHUNK);
-            ssize_t n = ::read(_fd,
-                             _ibuffer.data() + _isize,
-                             READ_CHUNK);
-            while (n > 0) {
-                _isize += n;
-                if (_ibuffer.size() - _isize < READ_CHUNK) {
-                    _ibuffer.resize(_ibuffer.size() + READ_CHUNK);
+            char buf[CHUNK_SIZE];
+
+            while (true) {
+                const ssize_t read_size = ::read(_fd, buf, CHUNK_SIZE);
+                if (read_size > 0) {
+                    _ibuffer.push(buf, static_cast<std::size_t>(read_size));
+                    continue;
                 }
-                n = ::read(_fd,
-                             _ibuffer.data() + _isize,
-                             READ_CHUNK);
-            } 
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                return 1;
+                if (read_size == 0) {
+                    return 0;
+                }
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    return 1;
+                }
+                return -1;
             }
-            return n;
         }
 
         int Connection::write() noexcept {
-            while (_osize < _obuffer.size()) {
-                ssize_t n = ::write(_fd,
-                                  _obuffer.data() + _osize,
-                                  _obuffer.size() - _osize);
-                if (n > 0) {
-                    _osize += n;
-                } else if (n == -1) {
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        break;
-                    }
-                    return -1;
+            char buf[CHUNK_SIZE];
+
+            while (!_obuffer.empty()) {
+                const std::size_t buffered = _obuffer.copy(buf, CHUNK_SIZE);
+                const ssize_t written = ::write(_fd, buf, buffered);
+                if (written > 0) {
+                    _obuffer.pop(static_cast<std::size_t>(written));
+                    continue;
                 }
+                if (written == -1 && errno == EINTR) {
+                    continue;
+                }
+                if (written == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    return 0;
+                }
+                return -1;
             }
 
-            if (_osize >= _obuffer.size()) {
-                return 1;
-            }
-            return 0;
+            return 1;
         }
 
-        std::string_view Connection::get_input() const noexcept {
-            return std::string_view(_ibuffer.data(), _isize);
+        std::string Connection::get_input() const noexcept {
+            return _ibuffer.get();
+        }
+
+        int Connection::consume_input(std::size_t size) noexcept {
+            return _ibuffer.pop(size);
         }
 
         void Connection::set_output(std::string&& buf) noexcept {
-            _obuffer.assign(buf.begin(), buf.end());
+            _obuffer.push(buf.data(), buf.size());
             _status = Connection::Status::WRITE;
         }
 
+        std::any& Connection::get_context() noexcept {
+            return _context;
+        }
+
+        void Connection::update_context(std::any context) {
+            _context = std::move(context);
+        }
+
         Connection::~Connection() {
+            _context.reset();
             close(_fd);
         }
     }

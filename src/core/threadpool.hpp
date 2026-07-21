@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/event_loop.hpp"
 #include "core/logger.hpp"
 
 namespace TuWeb {
@@ -77,6 +78,68 @@ namespace TuWeb {
              * @brief Остановить пул и освободить ресурсы.
              */
             ~ThreadPool() noexcept;
+        };
+
+        /**
+         * @brief Простой пул потоков для выполнения задач.
+         */
+        class WorkerPool
+        {
+        public:
+            struct WPConfig {
+                size_t thread_amount;
+                Core::LogLevel log;
+            };
+
+            constexpr static WPConfig DefaultWPConfig {
+                .thread_amount = 0,
+                .log = Core::LogLevel::Info
+            };
+
+        private:
+            /**
+             * @brief Рабочий цикл одного потока пула.
+             */
+            void worker();
+
+            WPConfig _config;
+            
+            std::vector<std::thread> _threads;
+            std::vector<EventLoop> _loops;
+            bool _active;
+
+            std::condition_variable _cv;
+            std::mutex _mtx;
+
+            std::unique_ptr<ITLogger> _logger;
+
+        public:
+            /**
+             * @brief Создать пул потоков.
+             * @param cap Количество потоков/ёмкость пула.
+             */
+            WorkerPool(std::function<int(Connection*)> _prc, WPConfig cfg = DefaultWPConfig) noexcept;
+
+            /**
+             * @brief Получить количество рабочих потоков.
+             * @return Размер пула.
+             */
+            size_t size() const noexcept;
+
+            /**
+             * @brief Запустить рабочие потоки.
+             */
+            void start() noexcept;
+            void push(std::vector<int> idx) noexcept;
+            /**
+             * @brief Остановить обработку задач после выполнения уже взятых задач.
+             */
+            void stop() noexcept;
+
+            /**
+             * @brief Остановить пул и освободить ресурсы.
+             */
+            ~WorkerPool() noexcept;
         };
     }
 }

@@ -143,6 +143,9 @@ namespace TuWeb {
             }
 
             _active = true;
+            for (auto& loop : _loops) {
+                loop->reset();
+            }
             for (size_t i = 0; i < _config.thread_amount; ++i) {
                 _threads.emplace_back(&EventLoop::run, _loops[i].get());
             }
@@ -157,7 +160,11 @@ namespace TuWeb {
                 }
                 _active = false;
             }
-            _cv.notify_all();
+
+            // Каждый eventfd будит соответствующий поток, заблокированный в epoll_wait.
+            for (auto& loop : _loops) {
+                loop->stop();
+            }
 
             for (auto &el: _threads) {
                 if (el.joinable()) { el.join(); }

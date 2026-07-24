@@ -37,6 +37,7 @@ namespace TuWeb {
             Utils::RingBuffer _ibuffer;
             Utils::RingBuffer _obuffer;
 
+            bool _keep_alive;
             std::any _context;
 
         public:
@@ -54,6 +55,8 @@ namespace TuWeb {
             Status status() const noexcept;
             /** @brief Изменить состояние соединения. */
             int set_status(Status status) noexcept;
+            bool keep_alive() const noexcept;
+            void set_keep_alive(const bool val) noexcept;
 
             /** @brief Прочитать доступные байты из сокета во входной буфер. */
             int read() noexcept;

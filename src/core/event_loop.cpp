@@ -70,7 +70,12 @@ namespace TuWeb {
                         close_connection(conn);
                     } else if (st == 1) {
                         conn->set_status(Core::Connection::Status::READ);
-                        set_mod(conn, EpollMod::READ);
+                        if (conn->keep_alive()) {
+                            set_mod(conn, EpollMod::READ);
+                            _conns.push_back(conn);
+                        } else {
+                            close_connection(conn);
+                        }
                     }
                 }
             }

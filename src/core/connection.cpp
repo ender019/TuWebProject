@@ -14,9 +14,9 @@ namespace TuWeb {
         /////////////////////////////////////////////////////////////////////
 
         Connection::Connection(int fd) noexcept:
-            _epol_fd(-1),
-            _fd(fd),
-            _status(Connection::Status::READ)
+            _epol_fd(-1), _fd(fd),
+            _status(Connection::Status::READ),
+            _keep_alive(false)
         {}
 
         int Connection::get_fd() const noexcept {
@@ -25,6 +25,14 @@ namespace TuWeb {
 
         Connection::Status Connection::status() const noexcept {
             return _status;
+        }
+
+        bool Connection::keep_alive() const noexcept {
+            return _keep_alive;
+        }
+
+        void Connection::set_keep_alive(const bool val) noexcept {
+            _keep_alive = val;
         }
 
         int Connection::set_status(Connection::Status status) noexcept {

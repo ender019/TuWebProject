@@ -20,7 +20,9 @@ namespace TuWeb {
             _tail = _size;
         }
 
-        RingBuffer::RingBuffer(size_t capacity) noexcept : _buffer(capacity) {}
+        RingBuffer::RingBuffer(size_t capacity) noexcept :
+            _buffer(std::max<size_t>(capacity, 1))
+        {}
 
         size_t RingBuffer::size() const noexcept {
             return _size;

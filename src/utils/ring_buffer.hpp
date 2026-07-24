@@ -20,7 +20,7 @@ namespace TuWeb {
             void resize(size_t cap) noexcept;
 
         public:
-            /** @brief Создать буфер заданной начальной ёмкости. */
+            /** @brief Создать буфер с начальной ёмкостью не менее одного байта. */
             explicit RingBuffer(size_t capacity = 8192) noexcept;
 
             /** @brief Получить количество сохранённых байтов. */

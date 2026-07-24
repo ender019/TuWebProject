@@ -35,18 +35,10 @@ namespace TuWeb {
         {
         private:
             /**
-             * @brief Обработчик маршрута вместе с цепочкой middleware.
-             */
-            struct HandleBlock {
-                Handler handler;
-                std::vector<Middleware> middlewares;
-            };
-
-            /**
              * @brief Узел дерева маршрутов.
              */
             struct Node {
-                std::unordered_map<Method, HandleBlock> handle;
+                std::unordered_map<Method, Handler> handle;
                 std::map<std::string, Node, std::less<>> bor;
 
                 std::optional<std::string> param;

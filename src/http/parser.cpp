@@ -1,11 +1,13 @@
 #include "http/parser.hpp"
 
-#include <algorithm>
 #include <any>
 #include <cctype>
 #include <limits>
 #include <sstream>
+#include <string_view>
 #include <utility>
+
+// TODO: do full headers parser
 
 namespace TuWeb {
     namespace Http {
@@ -24,15 +26,16 @@ namespace TuWeb {
                 return value;
             }
 
-            bool same_header_name(std::string_view left, std::string_view right) {
-                if (left.size() != right.size()) {
-                    return false;
+            std::string normalize_header(std::string_view header) {
+                header = trim_view(header);
+                std::string result;
+                result.reserve(header.size());
+
+                for (const unsigned char ch : header) {
+                    result.push_back(static_cast<char>(std::tolower(ch)));
                 }
 
-                return std::equal(left.begin(), left.end(), right.begin(), [](char a, char b) {
-                    return std::tolower(static_cast<unsigned char>(a)) ==
-                           std::tolower(static_cast<unsigned char>(b));
-                });
+                return result;
             }
 
             Method method_from_string(std::string_view method) {
@@ -92,27 +95,6 @@ namespace TuWeb {
                 }
 
                 return true;
-            }
-
-            bool parse_content_length(
-                    const std::unordered_map<std::string, std::string>& headers,
-                    std::size_t& body_size
-            ) {
-                body_size = 0;
-
-                auto it = headers.find("Content-Length");
-                if (it != headers.end()) {
-                    return parse_size(it->second, body_size);
-                }
-
-                return true;
-            }
-
-            bool has_header(const std::unordered_map<std::string, std::string>& headers,
-                            std::string_view key) {
-                return std::any_of(headers.begin(), headers.end(), [key](const auto& header) {
-                    return same_header_name(header.first, key);
-                });
             }
 
             std::string_view reason_phrase(StatusCode code) {
@@ -242,7 +224,8 @@ namespace TuWeb {
 
                     if (line.empty()) {
                         std::size_t body_size = 0;
-                        if (!parse_content_length(request->headers, body_size)) {
+                        auto it = request->headers.find("content-length");
+                        if (it != request->headers.end() && !parse_size(it->second, body_size)) {
                             return -1;
                         }
 
@@ -259,7 +242,7 @@ namespace TuWeb {
                         return -1;
                     }
 
-                    const std::string name(trim_view(line.substr(0, colon)));
+                    const std::string name(normalize_header(line.substr(0, colon)));
                     if (name.empty() || name.find_first_of(" \t\r\n") != std::string::npos) {
                         return -1;
                     }
@@ -274,6 +257,10 @@ namespace TuWeb {
                 if (request->pstatus == ParseStatus::Headers) {
                     return 0;
                 }
+
+                auto it = request->headers.find("connection");
+                conn->set_keep_alive(it != request->headers.end() && it->second != "close");
+
                 if (request->pstatus == ParseStatus::Ready) {
                     return 1;
                 }
@@ -282,7 +269,8 @@ namespace TuWeb {
 
             case ParseStatus::Body: {
                 std::size_t body_size = 0;
-                if (!parse_content_length(request->headers, body_size)) {
+                auto it = request->headers.find("content-length");
+                if (it != request->headers.end() && !parse_size(it->second, body_size)) {
                     return -1;
                 }
                 if (input.size() < body_size) {
@@ -319,7 +307,6 @@ namespace TuWeb {
         }
 
         void Parser::build(Core::Connection *conn, Context &ctx) const noexcept {
-
             auto resp = ctx.response();
             std::ostringstream stream;
             stream << resp.version << ' '
@@ -328,17 +315,14 @@ namespace TuWeb {
 
             // Content-Length считается при сериализации, чтобы он всегда совпадал с телом.
             for (const auto& header : resp.headers) {
-                if (same_header_name(header.first, "Content-Length")) {
-                    continue;
-                }
-                stream << header.first << ": " << header.second << "\r\n";
+                auto name = normalize_header(header.first);
+                if (name == "content-length" || name == "connection") { continue; }
+                stream << name << ": " << header.second << "\r\n";
             }
 
-            if (!has_header(resp.headers, "Connection")) {
-                stream << "Connection: close\r\n";
-            }
+            stream << "connection : " << (conn->keep_alive() ? "keep-alive" : "close") << "\r\n";
 
-            stream << "Content-Length: " << resp.body.size() << "\r\n";
+            stream << "content-length: " << resp.body.size() << "\r\n";
             stream << "\r\n" << resp.body;
             conn->set_output(stream.str());
         }

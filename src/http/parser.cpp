@@ -259,7 +259,7 @@ namespace TuWeb {
                 }
 
                 auto it = request->headers.find("connection");
-                conn->set_keep_alive(it != request->headers.end() && it->second != "close");
+                conn->set_keep_alive(it == request->headers.end() || it->second != "close");
 
                 if (request->pstatus == ParseStatus::Ready) {
                     return 1;
@@ -320,7 +320,7 @@ namespace TuWeb {
                 stream << name << ": " << header.second << "\r\n";
             }
 
-            stream << "connection : " << (conn->keep_alive() ? "keep-alive" : "close") << "\r\n";
+            stream << "connection: " << (conn->keep_alive() ? "keep-alive" : "close") << "\r\n";
 
             stream << "content-length: " << resp.body.size() << "\r\n";
             stream << "\r\n" << resp.body;

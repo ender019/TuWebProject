@@ -171,7 +171,7 @@ namespace TuWeb {
             }
 
             _threads.clear();
-            _logger->info("Pool stoped");
+            _logger->debug("Pool stoped");
         }
 
         WorkerPool::~WorkerPool() noexcept {

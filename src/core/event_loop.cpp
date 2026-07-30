@@ -155,11 +155,17 @@ namespace TuWeb {
                         continue;
                     }
                     const int process_status = _processor(conn);
-                    if (process_status == -1) {
+                    if (process_status == 1) {
+                        const int st = conn->write();
+                        if (st == 0) {
+                            conn->set_status(Core::Connection::Status::WRITE);
+                            set_mod(conn, EpollMod::WRITE);
+                        } else if (st == -1 || !conn->keep_alive()) {
+                            close_connection(conn);
+                        }
+                    } else if (process_status == -1) {
                         close_connection(conn);
-                        continue;
                     }
-                    set_mod(conn, process_status == 0 ? EpollMod::READ : EpollMod::WRITE);
                 } 
             }
         }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <unistd.h>
+#include <utility>
 
 constexpr std::size_t CHUNK_SIZE = 4096;
 
@@ -13,18 +14,21 @@ namespace TuWeb {
         // ------------------------ Connection --------------------------- //
         /////////////////////////////////////////////////////////////////////
 
-        Connection::Connection(int fd) noexcept:
-            _epol_fd(-1), _fd(fd),
-            _status(Connection::Status::READ),
+        Connection::Connection(int id) noexcept:
+            _id(id), _fd(-1), _status(Status::CLOSE),
             _keep_alive(false)
         {}
+
+        int Connection::get_id() const noexcept {
+            return _id;
+        }
 
         int Connection::get_fd() const noexcept {
             return _fd;
         }
 
         Connection::Status Connection::status() const noexcept {
-            return _status;
+            return _status.load();
         }
 
         bool Connection::keep_alive() const noexcept {
@@ -35,8 +39,16 @@ namespace TuWeb {
             _keep_alive = val;
         }
 
-        int Connection::set_status(Connection::Status status) noexcept {
-            _status = status;
+        int Connection::set_status(Status status) noexcept {
+            _status.store(status);
+            return 1;
+        }
+
+        int Connection::open(int fd) noexcept {
+            if (_status.load() != Status::CLOSE) { return -1; }
+            _fd = fd;
+            _status.store(Status::READ);
+            _keep_alive = false;
             return 1;
         }
 
@@ -94,7 +106,7 @@ namespace TuWeb {
 
         void Connection::set_output(std::string&& buf) noexcept {
             _obuffer.push(buf.data(), buf.size());
-            _status = Connection::Status::WRITE;
+            _status.store(Status::WRITE);
         }
 
         std::any& Connection::get_context() noexcept {
@@ -105,9 +117,20 @@ namespace TuWeb {
             _context = std::move(context);
         }
 
-        Connection::~Connection() {
+        void Connection::close() noexcept {
+            if (_status.load() == Status::CLOSE) return;
+            _ibuffer.clear();
+            _obuffer.clear();
             _context.reset();
-            close(_fd);
+            if(_fd != -1) {
+                ::close(_fd);
+                _fd = -1;
+            }
+            _status.store(Status::CLOSE);
+        }
+
+        Connection::~Connection() {
+            close();
         }
     }
 }

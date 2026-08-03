@@ -21,7 +21,7 @@ namespace TuWeb {
             if (!conn) return;
             _logger->trace("closing connection fd={}", conn->get_fd());
             epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->get_fd(), nullptr);
-            delete conn;
+            conn->close();
             _active_conns--;
         }
 
@@ -40,8 +40,7 @@ namespace TuWeb {
             for (int i = 0; i < nfds; ++i) {
                 if (_events[i].data.ptr == this) {
                     std::uint64_t value = 0;
-                    while (::read(_wakeup_fd, &value, sizeof(value)) == -1 && errno == EINTR) {
-                    }
+                    while (::read(_wakeup_fd, &value, sizeof(value)) == -1 && errno == EINTR) {}
                     if (_stop_requested.load()) {
                         return 0;
                     }
@@ -49,7 +48,12 @@ namespace TuWeb {
                 }
 
                 // Клиентское соединение
-                auto* conn = static_cast<Connection*>(_events[i].data.ptr);
+                auto v = _cmgr->get(_events[i].data.fd);
+                if (!v) {
+                    _logger->error("Error get connection by id");
+                    continue;
+                }
+                Connection* conn = v.value();
                 uint32_t r_events = _events[i].events;
 
                 if (r_events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
@@ -66,15 +70,11 @@ namespace TuWeb {
                     _conns.push_back(conn);
                 } else if (conn->status() == Core::Connection::Status::WRITE) {
                     const int st = conn->write();
-                    if (st == -1) {
-                        close_connection(conn);
-                    } else if (st == 1) {
+                    if (st == 1 && conn->keep_alive() && set_mod(conn, EpollMod::READ) == 1) {
                         conn->set_status(Core::Connection::Status::READ);
-                        if (conn->keep_alive() && set_mod(conn, EpollMod::READ) == 1) {
-                            _conns.push_back(conn);
-                        } else {
-                            close_connection(conn);
-                        }
+                        _conns.push_back(conn);
+                    } else {
+                        close_connection(conn);
                     }
                 }
             }
@@ -84,7 +84,7 @@ namespace TuWeb {
         int EventLoop::set_mod(Connection* conn, EpollMod mod) noexcept {
             epoll_event mod_ev{};
             mod_ev.events = (uint32_t)mod;
-            mod_ev.data.ptr = conn;
+            mod_ev.data.fd = conn->get_id();
             if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->get_fd(), &mod_ev) == -1) {
                 _logger->error("epoll_ctl(MOD, fd={}): {}", conn->get_fd(), std::strerror(errno));
                 close_connection(conn);
@@ -93,11 +93,22 @@ namespace TuWeb {
             return 1;
         }
 
+        void EventLoop::reset() noexcept {
+            _stop_requested.store(false);
 
-        EventLoop::EventLoop(std::function<int(Connection*)> processor) noexcept :
+            if (_wakeup_fd == -1) {
+                return;
+            }
+
+            std::uint64_t value = 0;
+            while (::read(_wakeup_fd, &value, sizeof(value)) == -1 && errno == EINTR) {}
+        }
+
+
+        EventLoop::EventLoop(std::function<int(Connection*)> processor, ConnectionManager* cmgr) noexcept :
             _epoll_fd(-1), _wakeup_fd(-1), _events(MaxEvents), _active_conns(0),
             _stop_requested(false),
-            _processor(std::move(processor)),
+            _processor(std::move(processor)), _cmgr(cmgr),
             _logger(std::make_unique<Utils::CliTLogger>("EventLoop"))
         {
             _epoll_fd = epoll_create1(0);
@@ -128,14 +139,20 @@ namespace TuWeb {
 
         void EventLoop::add(std::vector<int> fds) noexcept {
             _active_conns += fds.size();
-            for (auto &client_fd: fds) {
-                auto* conn = new Connection(client_fd);
+            for (auto &id: fds) {
+                auto v = _cmgr->get(id);
+                if (!v) {
+                    _logger->error("Error while adding connection {}", id);
+                    _active_conns--;
+                    continue;
+                }
                 epoll_event client_ev{};
                 client_ev.events = EPOLLIN | EPOLLET | EPOLLRDHUP;
-                client_ev.data.ptr = conn;
-                if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, client_fd, &client_ev) == -1) {
-                    _logger->error("epoll_ctl(ADD, fd={}): {}", client_fd, std::strerror(errno));
-                    close_connection(conn);
+                client_ev.data.fd = id;
+                if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, v.value()->get_fd(), &client_ev) == -1) {
+                    _logger->error("epoll_ctl(ADD, fd={}): {}", v.value()->get_fd(), std::strerror(errno));
+                    v.value()->close();
+                    _active_conns--;
                     continue;
                 }
             }
@@ -157,9 +174,8 @@ namespace TuWeb {
                     const int process_status = _processor(conn);
                     if (process_status == 1) {
                         const int st = conn->write();
-                        if (st == 0) {
+                        if (st == 0 && set_mod(conn, EpollMod::WRITE) == 1) {
                             conn->set_status(Core::Connection::Status::WRITE);
-                            set_mod(conn, EpollMod::WRITE);
                         } else if (st == -1 || !conn->keep_alive()) {
                             close_connection(conn);
                         }
@@ -181,18 +197,6 @@ namespace TuWeb {
             do {
                 result = ::write(_wakeup_fd, &signal, sizeof(signal));
             } while (result == -1 && errno == EINTR);
-        }
-
-        void EventLoop::reset() noexcept {
-            _stop_requested.store(false);
-
-            if (_wakeup_fd == -1) {
-                return;
-            }
-
-            std::uint64_t value = 0;
-            while (::read(_wakeup_fd, &value, sizeof(value)) == -1 && errno == EINTR) {
-            }
         }
 
         EventLoop::~EventLoop() {

@@ -9,6 +9,7 @@
 #include <sys/epoll.h>
 #include <vector>
 
+#include "core/conn_manager.hpp"
 #include "core/connection.hpp"
 #include "core/logger.hpp"
 
@@ -37,6 +38,7 @@ namespace TuWeb {
             std::atomic<bool> _stop_requested;
 
             std::function<int(Connection*)> _processor;
+            ConnectionManager* _cmgr;
             std::unique_ptr<ITLogger> _logger;
 
             void close_connection(Connection* conn) noexcept;
@@ -51,7 +53,7 @@ namespace TuWeb {
              * @brief Создать цикл событий с обработчиком готового соединения.
              * @param processor Обработчик HTTP-соединения.
              */
-            explicit EventLoop(std::function<int(Connection*)> processor) noexcept;
+            explicit EventLoop(std::function<int(Connection*)> processor, ConnectionManager* cmgr) noexcept;
             EventLoop(const EventLoop &obj) = delete;
             EventLoop& operator=(const EventLoop &obj) = delete;
 

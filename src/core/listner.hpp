@@ -5,6 +5,7 @@
 #include <sys/epoll.h>
 #include <vector>
 
+#include "core/conn_manager.hpp"
 #include "core/logger.hpp"
 
 namespace TuWeb {
@@ -23,6 +24,7 @@ namespace TuWeb {
             std::vector<epoll_event> _events;
             std::vector<int> _conns;
 
+            ConnectionManager* _cmgr;
             std::unique_ptr<ITLogger> _logger;
 
         public:
@@ -30,7 +32,7 @@ namespace TuWeb {
              * @brief Создать TCP-слушатель на указанном порту.
              * @param port TCP-порт для прослушивания.
              */
-            explicit Listner(int port) noexcept;
+            explicit Listner(int port, ConnectionManager* cmgr) noexcept;
             Listner(const Listner &obj) = delete;
             Listner& operator=(const Listner &obj) = delete;
 

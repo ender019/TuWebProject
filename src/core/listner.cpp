@@ -23,8 +23,8 @@ namespace TuWeb {
         // -------------------------- Listner --------------------------- //
         ////////////////////////////////////////////////////////////////////
 
-        Listner::Listner(int port) noexcept :
-            _listen_fd(-1), _epoll_fd(-1), _events(MAX_EVENTS),
+        Listner::Listner(int port, ConnectionManager* cmgr) noexcept :
+            _listen_fd(-1), _epoll_fd(-1), _events(MAX_EVENTS), _cmgr(cmgr),
             _logger(std::make_unique<Utils::CliTLogger>("Listner"))
         {
             _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
@@ -93,6 +93,8 @@ namespace TuWeb {
                 _logger->error("epoll_wait(): {}", std::strerror(errno));
                 return -1;
             }
+            _cmgr->process_closed();
+
             for (int i = 0; i < nfds; ++i) {
                 // Для слушающего сокета мы положили fd, для клиентских — указатель
                 if (_events[i].data.fd != _listen_fd) {
@@ -112,7 +114,13 @@ namespace TuWeb {
                         _logger->error("accept4(): {}", std::strerror(errno));
                         break;
                     }
-                    _conns.push_back(client_fd);
+                    int id = _cmgr->create(client_fd);
+                    if (id < 0) {
+                        if (id == -1) { _logger->error("Error create connection"); }
+                        close(client_fd);
+                        break;
+                    }
+                    _conns.push_back(id);
 
                     _logger->trace("Accepted connection (fd={})", client_fd);
                 }

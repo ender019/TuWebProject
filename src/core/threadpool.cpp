@@ -107,7 +107,7 @@ namespace TuWeb {
         // ------------------------ WorkerPool --------------------------- //
         ////////////////////////////////////////////////////////////////////
 
-        WorkerPool::WorkerPool(std::function<int(Connection*)> _prc, WPConfig cfg) noexcept :
+        WorkerPool::WorkerPool(std::function<int(Connection*)> _prc, ConnectionManager* cmgr, WPConfig cfg) noexcept :
             _config(cfg), _active(false),
             _logger(std::make_unique<Utils::CliTLogger>("WorkerPool", cfg.log))
         {
@@ -118,7 +118,7 @@ namespace TuWeb {
             }
             _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
             _logger->trace("Result threads amount is {}", _config.thread_amount);
-            for (size_t i = 0; i < _config.thread_amount; ++i) _loops.push_back(std::make_unique<EventLoop>(_prc));
+            for (size_t i = 0; i < _config.thread_amount; ++i) _loops.push_back(std::make_unique<EventLoop>(_prc, cmgr));
         }
 
         size_t WorkerPool::size() const noexcept {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/conn_manager.hpp"
 #include "core/logger.hpp"
 #include "core/threadpool.hpp"
 #include "core/listner.hpp"
@@ -18,15 +19,17 @@ namespace TuWeb {
         struct SConfig {
             std::string_view host;
             int port;
+            size_t connection_limit;
             Core::LogLevel log;
-            Core::ThreadPool::TPConfig thread_config;
+            Core::WorkerPool::WPConfig thread_config;
         };
 
         constexpr static SConfig DefaultSConfig{
             "0.0.0.0",
             8080,
+            1024,
             Core::LogLevel::Info,
-            Core::ThreadPool::DefaultTPConfig
+            Core::WorkerPool::DefaultWPConfig
         };
 
     private:
@@ -35,11 +38,12 @@ namespace TuWeb {
 
         SConfig _config;
 
-        std::unique_ptr<Core::ITLogger> _logger;
+        Core::ConnectionManager _cmgr;
         Core::Listner _listner;
         Core::WorkerPool _tp;
         Http::Router _router;
         Http::Parser _parser;
+        std::unique_ptr<Core::ITLogger> _logger;
 
         int process(Core::Connection *conn) const noexcept;
 

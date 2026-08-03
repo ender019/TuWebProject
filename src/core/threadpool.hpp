@@ -112,7 +112,7 @@ namespace TuWeb {
              * @brief Создать пул потоков.
              * @param cap Количество потоков/ёмкость пула.
              */
-            WorkerPool(std::function<int(Connection*)> _prc, WPConfig cfg = DefaultWPConfig) noexcept;
+            WorkerPool(std::function<int(Connection*)> _prc, ConnectionManager* conn, WPConfig cfg = DefaultWPConfig) noexcept;
 
             /**
              * @brief Получить количество рабочих потоков.

@@ -12,6 +12,7 @@
 
 #include <string_view>
 
+#include "core/conn_manager.hpp"
 #include "utils/cli_logger.hpp"
 
 namespace TuWeb {
@@ -55,10 +56,10 @@ namespace TuWeb {
 
     // -------------------- Публичный конструктор --------------------
     Server::Server(SConfig config) : _epoll_fd(-1), _listen_fd(-1), _config(config),
-                               _logger(std::make_unique<Utils::CliTLogger>("Server", config.log)),
-                               _listner(Core::Listner(config.port)),
-                               _tp(Core::WorkerPool(std::bind(&Server::process, this, std::placeholders::_1))),
-                               _router(Http::Router()), _parser(Http::Parser())
+                               _cmgr(Core::ConnectionManager(config.connection_limit)), _listner(Core::Listner(config.port, &_cmgr)),
+                               _tp(Core::WorkerPool(std::bind(&Server::process, this, std::placeholders::_1), &_cmgr, config.thread_config)),
+                               _router(Http::Router()), _parser(Http::Parser()),
+                               _logger(std::make_unique<Utils::CliTLogger>("Server", config.log))
     {
         std::signal(SIGINT, [](int){});
     }

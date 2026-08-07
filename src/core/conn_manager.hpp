@@ -15,10 +15,15 @@ namespace TuWeb {
         {
         private:
             size_t _limit;
-            size_t _size;
+            std::atomic_size_t _size;
 
-            std::vector<bool> _used;
             std::vector<std::unique_ptr<Connection>> _pool;
+
+            std::mutex _cmtx;
+            std::atomic_bool _accept;
+            int _event_fd;
+
+            int signal() noexcept;
 
         public:
             explicit ConnectionManager(size_t limit = 1024) noexcept;
@@ -28,13 +33,14 @@ namespace TuWeb {
             size_t capacity() const noexcept;
             size_t limit() const noexcept;
             size_t count_free() const noexcept;
+            int event() const noexcept;
+            int accept() noexcept;
 
             std::optional<Connection*> get(int id) const noexcept;
             int create(int fd) noexcept;
-            void process_closed() noexcept;
             void free(int id) noexcept;
 
-            ~ConnectionManager() = default;
+            ~ConnectionManager() noexcept;
         };
     }
 }

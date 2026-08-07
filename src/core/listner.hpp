@@ -19,8 +19,10 @@ namespace TuWeb {
             static constexpr std::size_t MaxEvents = 1024;
 
             int _listen_fd;
+            int _conn_fd;
             int _epoll_fd;
 
+            int _ready;
             std::vector<epoll_event> _events;
             std::vector<int> _conns;
 

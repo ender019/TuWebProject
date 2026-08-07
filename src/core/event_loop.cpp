@@ -21,7 +21,7 @@ namespace TuWeb {
             if (!conn) return;
             _logger->trace("closing connection fd={}", conn->get_fd());
             epoll_ctl(_epoll_fd, EPOLL_CTL_DEL, conn->get_fd(), nullptr);
-            conn->close();
+            _cmgr->free(conn->get_id());
             _active_conns--;
         }
 
@@ -87,7 +87,6 @@ namespace TuWeb {
             mod_ev.data.fd = conn->get_id();
             if (epoll_ctl(_epoll_fd, EPOLL_CTL_MOD, conn->get_fd(), &mod_ev) == -1) {
                 _logger->error("epoll_ctl(MOD, fd={}): {}", conn->get_fd(), std::strerror(errno));
-                close_connection(conn);
                 return -1;  // соединение закрыто
             }
             return 1;
@@ -151,7 +150,7 @@ namespace TuWeb {
                 client_ev.data.fd = id;
                 if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, v.value()->get_fd(), &client_ev) == -1) {
                     _logger->error("epoll_ctl(ADD, fd={}): {}", v.value()->get_fd(), std::strerror(errno));
-                    v.value()->close();
+                    _cmgr->free(id);
                     _active_conns--;
                     continue;
                 }
@@ -174,7 +173,9 @@ namespace TuWeb {
                     const int process_status = _processor(conn);
                     if (process_status == 1) {
                         const int st = conn->write();
-                        if (st == 0 && set_mod(conn, EpollMod::WRITE) == 1) {
+                        if (st == 1) {
+                            conn->set_status(Core::Connection::Status::READ);
+                        } else if (st == 0 && set_mod(conn, EpollMod::WRITE) == 1) {
                             conn->set_status(Core::Connection::Status::WRITE);
                         } else if (st == -1 || !conn->keep_alive()) {
                             close_connection(conn);

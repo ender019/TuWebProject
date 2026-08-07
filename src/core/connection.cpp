@@ -44,6 +44,10 @@ namespace TuWeb {
             return 1;
         }
 
+        bool Connection::is_open() const noexcept {
+            return _status != Status::CLOSE;
+        }
+
         int Connection::open(int fd) noexcept {
             if (_status.load() != Status::CLOSE) { return -1; }
             _fd = fd;

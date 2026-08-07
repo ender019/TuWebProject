@@ -61,6 +61,7 @@ namespace TuWeb {
             bool keep_alive() const noexcept;
             void set_keep_alive(const bool val) noexcept;
 
+            bool is_open() const noexcept;
             int open(int fd) noexcept;
 
             /** @brief Прочитать доступные байты из сокета во входной буфер. */

@@ -5,7 +5,6 @@
 #include <cstring>
 #include <memory>
 #include <sys/epoll.h>
-#include <sys/eventfd.h>
 #include <unistd.h>
 #include <utility>
 
@@ -40,7 +39,15 @@ namespace TuWeb {
             for (int i = 0; i < nfds; ++i) {
                 if (_events[i].data.ptr == this) {
                     std::uint64_t value = 0;
-                    while (::read(_wakeup_fd, &value, sizeof(value)) == -1 && errno == EINTR) {}
+                    ssize_t bytes = 0;
+                    do {
+                        bytes = ::read(_wakeup_fd, &value, sizeof(value));
+                    } while (bytes == -1 && errno == EINTR);
+
+                    if (bytes == -1 && errno != EAGAIN) {
+                        _logger->error("read(wakeup_fd): {}", std::strerror(errno));
+                        return -1;
+                    }
                     if (_stop_requested.load()) {
                         return 0;
                     }
@@ -92,15 +99,30 @@ namespace TuWeb {
             return 1;
         }
 
-        void EventLoop::reset() noexcept {
-            _stop_requested.store(false);
+        int EventLoop::reset(int wakeup_fd) noexcept {
+            if (_epoll_fd == -1 || wakeup_fd == -1) return -1;
 
             if (_wakeup_fd == -1) {
-                return;
+                _wakeup_fd = wakeup_fd;
+                epoll_event wakeup_event{};
+                wakeup_event.events = EPOLLIN;
+                wakeup_event.data.ptr = this;
+                if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, _wakeup_fd, &wakeup_event) == -1) {
+                    _logger->error("epoll_ctl(ADD wakeup): {}", std::strerror(errno));
+                    _wakeup_fd = -1;
+                    return -1;
+                }
+            } else if (_wakeup_fd != wakeup_fd) {
+                _logger->error("EventLoop already uses another wakeup descriptor");
+                return -1;
             }
 
-            std::uint64_t value = 0;
-            while (::read(_wakeup_fd, &value, sizeof(value)) == -1 && errno == EINTR) {}
+            _stop_requested.store(false);
+            return 1;
+        }
+
+        void EventLoop::request_stop() noexcept {
+            _stop_requested.store(true);
         }
 
 
@@ -114,21 +136,6 @@ namespace TuWeb {
             if (_epoll_fd == -1) {
                 _logger->error("epoll_create1(): {}", std::strerror(errno));
                 return;
-            }
-
-            _wakeup_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-            if (_wakeup_fd == -1) {
-                _logger->error("eventfd(): {}", std::strerror(errno));
-                return;
-            }
-
-            epoll_event wakeup_event{};
-            wakeup_event.events = EPOLLIN;
-            wakeup_event.data.ptr = this;
-            if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, _wakeup_fd, &wakeup_event) == -1) {
-                _logger->error("epoll_ctl(ADD wakeup): {}", std::strerror(errno));
-                close(_wakeup_fd);
-                _wakeup_fd = -1;
             }
         }
 
@@ -187,22 +194,8 @@ namespace TuWeb {
             }
         }
 
-        void EventLoop::stop() noexcept {
-            _stop_requested.store(true);
-            if (_wakeup_fd == -1) {
-                return;
-            }
-
-            const std::uint64_t signal = 1;
-            ssize_t result = 0;
-            do {
-                result = ::write(_wakeup_fd, &signal, sizeof(signal));
-            } while (result == -1 && errno == EINTR);
-        }
-
-        EventLoop::~EventLoop() {
-            stop();
-            if (_wakeup_fd != -1) close(_wakeup_fd);
+        EventLoop::~EventLoop() noexcept {
+            request_stop();
             if (_epoll_fd != -1) close(_epoll_fd);
         }
     }

@@ -8,6 +8,8 @@
 #include "http/parser.hpp"
 #include "http/router.hpp"
 
+#include <signal.h>
+
 namespace TuWeb {
 
     /**
@@ -35,6 +37,10 @@ namespace TuWeb {
     private:
         int _epoll_fd;
         int _listen_fd;
+        int _signal_fd;
+        sigset_t _signal_mask;
+        sigset_t _previous_signal_mask;
+        bool _signal_mask_set;
 
         SConfig _config;
 
@@ -49,25 +55,25 @@ namespace TuWeb {
 
     public:
         /**
-         * @brief Создать сервер на заданном порту.
-         * @param port TCP-порт для прослушивания.
+         * @brief Создать сервер с указанной конфигурацией.
+         * @param config Настройки сервера.
          */
-        Server(SConfig config = DefaultSConfig);
+        Server(SConfig config = DefaultSConfig) noexcept;
 
         /**
          * @brief Запустить цикл обработки событий.
          * @return 0 при штатном завершении, иначе код ошибки.
          */
-        int run();
+        int run() noexcept;
         /**
          * @brief Получить маршрутизатор для регистрации маршрутов.
          * @return Ссылка на внутренний маршрутизатор сервера.
          */
-        Http::Router& setup_routing();
+        Http::Router& setup_routing() noexcept;
 
         /**
          * @brief Остановить сервер и закрыть системные дескрипторы.
          */
-        ~Server();
+        ~Server() noexcept;
     };
 }

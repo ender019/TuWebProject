@@ -47,7 +47,7 @@ namespace TuWeb {
         public:
             /**
              * @brief Создать пул потоков.
-             * @param cap Количество потоков/ёмкость пула.
+             * @param cfg Настройки пула задач.
              */
             ThreadPool(TPConfig cfg = DefaultTPConfig) noexcept;
 
@@ -97,7 +97,8 @@ namespace TuWeb {
             void worker();
 
             WPConfig _config;
-            
+
+            int _wakeup_fd;
             std::vector<std::thread> _threads;
             std::vector<std::unique_ptr<EventLoop>> _loops;
             bool _active;
@@ -110,9 +111,15 @@ namespace TuWeb {
         public:
             /**
              * @brief Создать пул потоков.
-             * @param cap Количество потоков/ёмкость пула.
+             * @param _prc Обработчик готового соединения.
+             * @param conn Менеджер соединений.
+             * @param cfg Настройки рабочих потоков.
              */
-            WorkerPool(std::function<int(Connection*)> _prc, ConnectionManager* conn, WPConfig cfg = DefaultWPConfig) noexcept;
+            WorkerPool(
+                std::function<int(Connection*)> _prc,
+                ConnectionManager* conn,
+                WPConfig cfg = DefaultWPConfig
+            ) noexcept;
 
             /**
              * @brief Получить количество рабочих потоков.
@@ -124,6 +131,10 @@ namespace TuWeb {
              * @brief Запустить рабочие потоки.
              */
             void start() noexcept;
+            /**
+             * @brief Передать принятые соединения наименее загруженному циклу.
+             * @param idx Идентификаторы соединений.
+             */
             void push(std::vector<int> idx) noexcept;
             /**
              * @brief Остановить обработку задач после выполнения уже взятых задач.

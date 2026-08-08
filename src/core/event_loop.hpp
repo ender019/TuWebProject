@@ -44,30 +44,34 @@ namespace TuWeb {
             void close_connection(Connection* conn) noexcept;
             int wait() noexcept;
             int set_mod(Connection* conn, EpollMod mod) noexcept;
-            void reset() noexcept;
-
-            friend class WorkerPool;
 
         public:
             /**
              * @brief Создать цикл событий с обработчиком готового соединения.
              * @param processor Обработчик HTTP-соединения.
+             * @param cmgr Менеджер соединений.
              */
             explicit EventLoop(std::function<int(Connection*)> processor, ConnectionManager* cmgr) noexcept;
             EventLoop(const EventLoop &obj) = delete;
             EventLoop& operator=(const EventLoop &obj) = delete;
 
+            /**
+             * @brief Подготовить цикл к запуску и подключить общий дескриптор пробуждения.
+             * @param wakeup_fd Общий семафорный eventfd рабочего пула.
+             * @return 1 при успехе, -1 при ошибке.
+             */
+            int reset(int wakeup_fd) noexcept;
+            /** @brief Запросить остановку цикла без самостоятельного пробуждения epoll_wait. */
+            void request_stop() noexcept;
             /** @brief Получить количество активных соединений. */
             size_t active_connections() const noexcept;
             /** @brief Добавить принятые файловые дескрипторы в epoll. */
             void add(std::vector<int> fds) noexcept;
             /** @brief Запустить цикл ожидания и обработки событий. */
             void run() noexcept;
-            /** @brief Остановить цикл и разбудить заблокированный epoll_wait. */
-            void stop() noexcept;
 
             /** @brief Остановить цикл и освободить системные дескрипторы. */
-            ~EventLoop();
+            ~EventLoop() noexcept;
         };
     }
 }

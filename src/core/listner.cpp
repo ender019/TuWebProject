@@ -7,14 +7,13 @@
 #include <memory>
 #include <netinet/in.h>
 #include <sys/epoll.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <vector>
 
 #include "utils/cli_logger.hpp"
-
-constexpr int MAX_EVENTS = 1024;
 
 namespace TuWeb {
     namespace Core {
@@ -24,8 +23,8 @@ namespace TuWeb {
         ////////////////////////////////////////////////////////////////////
 
         Listner::Listner(int port, ConnectionManager* cmgr) noexcept :
-            _listen_fd(-1), _conn_fd(-1), _epoll_fd(-1), _ready(false),
-            _events(MAX_EVENTS), _cmgr(cmgr),
+            _listen_fd(-1), _conn_fd(-1), _epoll_fd(-1), _signal_fd(-1), _ready(false),
+            _events(MaxEvents), _cmgr(cmgr),
             _logger(std::make_unique<Utils::CliTLogger>("Listner"))
         {
             _conn_fd = _cmgr->event();
@@ -97,6 +96,21 @@ namespace TuWeb {
             _logger->debug("Listner ready to start");
         }
 
+        int Listner::set_interrupt(int signal_fd) noexcept {
+            if (_epoll_fd == -1 || signal_fd == -1) { return -1; }
+            _signal_fd = signal_fd;
+
+            epoll_event ev{};
+            ev.events = EPOLLIN;
+            ev.data.fd = _signal_fd;
+            if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, _signal_fd, &ev) == -1) {
+                _logger->error("epoll_ctl(ADD, signal_fd): {}", std::strerror(errno));
+                _signal_fd = -1;
+                return -1;
+            }
+            return 1;
+        }
+
         int Listner::wait() noexcept {
             if (_listen_fd == -1 || _epoll_fd == -1) {
                 _logger->error("server is not initialized");
@@ -110,11 +124,16 @@ namespace TuWeb {
                 return -1;
             }
 
+            bool stop_requested = false;
             for (int i = 0; i < nfds; ++i) {
                 // Для слушающего сокета мы положили fd, для клиентских — указатель
                 if (_events[i].data.fd == _listen_fd) {
                     _ready |= 1;
                 } else if (_events[i].data.fd == _conn_fd) {
+                    if (_cmgr->accept() == -1) {
+                        _logger->warn("Error accept connection manager signal");
+                        return -1;
+                    }
                     if (_ready >= 2) continue;
                     epoll_event ev{};
                     ev.events = EPOLLIN;
@@ -124,10 +143,26 @@ namespace TuWeb {
                         return -1;
                     }
                     _ready |= 2;
+                } else if (_events[i].data.fd == _signal_fd) {
+                    while (true) {
+                        signalfd_siginfo signal_info{};
+                        const ssize_t bytes = ::read(_signal_fd, &signal_info, sizeof(signal_info));
+                        if (bytes == sizeof(signal_info)) {
+                            stop_requested = true;
+                            continue;
+                        }
+                        if (bytes == -1 && errno == EINTR) continue;
+                        if (bytes == -1 && errno == EAGAIN) break;
+
+                        _logger->error("read(signal_fd): {}", std::strerror(errno));
+                        return -1;
+                    }
                 } else {
                     _logger->warn("Unknown socket event");
                 }
             }
+
+            if (stop_requested) return 0;
 
             // Принимаем все ожидающие соединения
             while (_ready == 3) {
@@ -193,4 +228,3 @@ namespace TuWeb {
         }
     }
 }
-

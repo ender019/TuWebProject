@@ -1,7 +1,6 @@
 #include "core/conn_manager.hpp"
 
 #include <cstddef>
-#include <mutex>
 #include <optional>
 #include <sys/eventfd.h>
 #include <sys/resource.h>
@@ -80,7 +79,6 @@ namespace TuWeb {
         }
 
         int ConnectionManager::create(int fd) noexcept {
-            std::lock_guard lock(_cmtx);
             size_t size = _size.load();
             if (size >= _limit) return -1;
             int id = 0;

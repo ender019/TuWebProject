@@ -3,7 +3,6 @@
 #include <atomic>
 #include <cstddef>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -19,7 +18,6 @@ namespace TuWeb {
 
             std::vector<std::unique_ptr<Connection>> _pool;
 
-            std::mutex _cmtx;
             std::atomic_bool _accept;
             int _event_fd;
 

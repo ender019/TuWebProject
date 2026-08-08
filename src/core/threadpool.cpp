@@ -141,13 +141,16 @@ namespace TuWeb {
 
         void WorkerPool::push(std::vector<int> idx) noexcept {
             if (idx.empty()) return;
-            std::vector<size_t> load(_config.thread_amount);
-            size_t el = 0;
+            int pc = idx.size() / _config.thread_amount + 1;
+            int po = idx.size() % _config.thread_amount;
+            auto begin = idx.begin();
+            // std::vector<size_t> load(_config.thread_amount);
             for (size_t i = 0; i < _config.thread_amount; ++i) {
-                load[i] = _loops[i]->active_connections();
-                if (load[el] > load[i]) el = i;
+                if (i == (size_t)po) pc--;
+                // load[i] = _loops[i]->active_connections();
+                _loops[i]->add(std::vector(begin, begin + pc));
+                begin += pc;
             }
-            _loops[el]->add(idx);
         }
 
         void WorkerPool::start() noexcept {

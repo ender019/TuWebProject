@@ -196,6 +196,7 @@ namespace TuWeb {
                     close(client_fd);
                     continue;
                 }
+                _conns.push_back(id);
                 if (_cmgr->count_free() == 0) {
                     _ready = 1;
                     if (_cmgr->accept() == -1) {
@@ -208,7 +209,6 @@ namespace TuWeb {
                     }
                     break;
                 }
-                _conns.push_back(id);
 
                 _logger->trace("Accepted connection (fd={})", client_fd);
             }

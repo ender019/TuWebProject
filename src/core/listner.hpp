@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <sys/epoll.h>
+#include <vector>
+
+#include "core/logger.hpp"
+
+namespace TuWeb {
+    namespace Core {
+        /**
+         * @brief Принимает клиентские соединения и обрабатывает сигнал остановки.
+         */
+        class Listner
+        {
+        private:
+            static constexpr std::size_t MaxEvents = 1024;
+
+            int _listen_fd;
+            int _epoll_fd;
+
+            std::vector<epoll_event> _events;
+            std::vector<int> _conns;
+
+            std::unique_ptr<ITLogger> _logger;
+
+        public:
+            /**
+             * @brief Создать TCP-слушатель на указанном порту.
+             * @param port TCP-порт для прослушивания.
+             */
+            explicit Listner(int port) noexcept;
+            Listner(const Listner &obj) = delete;
+            Listner& operator=(const Listner &obj) = delete;
+
+            /**
+             * @brief Ожидать новые соединения или SIGINT.
+             * @return 1 после сетевого события, 0 после SIGINT, -1 при ошибке.
+             */
+            int wait() noexcept;
+            /** @brief Извлечь принятые клиентские дескрипторы. */
+            std::vector<int> get() noexcept;
+
+            /** @brief Закрыть слушатель и восстановить маску SIGINT. */
+            ~Listner();
+        };
+    }
+}

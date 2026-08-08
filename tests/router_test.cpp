@@ -43,7 +43,6 @@ TEST(HttpRouter, HandlesExactRoute) {
     EXPECT_TRUE(response.status == TuWeb::Http::StatusCode::OK);
     EXPECT_TRUE(response.version == "HTTP/1.1");
     EXPECT_TRUE(response.headers.size() == 1);
-    EXPECT_TRUE(it == response.headers.end());
     EXPECT_TRUE(it != response.headers.end());
     EXPECT_TRUE(it->second == "text/plain");
     EXPECT_TRUE(response.body == "hello");

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -52,7 +53,23 @@ namespace TuWeb {
             ServiceUnavailable = 503     ///< Сервис временно недоступен.
         };
 
+        /**
+         * @brief Текущий этап последовательного разбора HTTP-запроса.
+         */
+        enum class ParseStatus {
+            Method,  ///< Ожидается HTTP-метод.
+            Path,    ///< Ожидается target запроса.
+            Version, ///< Ожидается версия HTTP.
+            Headers, ///< Ожидаются заголовки.
+            Body,    ///< Ожидается тело запроса.
+            Ready,   ///< Запрос полностью разобран.
+        };
+
+        /**
+         * @brief Разобранный HTTP-запрос и состояние его построения.
+         */
         struct Request {
+            ParseStatus pstatus = ParseStatus::Method;
             Method method = Method::Unknown;
             std::string path;
             std::string version = "HTTP/1.1";
@@ -62,6 +79,9 @@ namespace TuWeb {
             std::string body;  // полезная нагрузка (POST/PUT)
         };
 
+        /**
+         * @brief Данные HTTP-ответа перед сериализацией.
+         */
         struct Response {
             StatusCode status;
             std::string version = "HTTP/1.1";

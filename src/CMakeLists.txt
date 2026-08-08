@@ -1,6 +1,7 @@
 SET(HEADERS 
-    core/consumer.hpp
-    core/socket.hpp
+    core/listner.hpp
+    core/connection.hpp
+    core/event_loop.hpp
     core/threadpool.hpp
     core/logger.hpp
     http/http.hpp
@@ -9,17 +10,20 @@ SET(HEADERS
     http/router.hpp
     server/server.hpp   # заголовки можно добавлять для отображения в IDE
     utils/cli_logger.hpp
+    utils/ring_buffer.hpp
 )
 
 SET(SOURCES 
-    core/consumer.cpp
-    core/socket.cpp
+    core/listner.cpp
+    core/connection.cpp
+    core/event_loop.cpp
     core/threadpool.cpp
     http/parser.cpp
     http/context.cpp
     http/router.cpp
     server/server.cpp
     utils/cli_logger.cpp
+    utils/ring_buffer.cpp
 )
 
 # Исходники библиотеки

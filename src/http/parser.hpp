@@ -1,10 +1,10 @@
 #pragma once
 
+#include <optional>
 #include <string>
-#include <string_view>
-#include <variant>
 
-#include "http/http.hpp"
+#include "http/context.hpp"
+#include "core/connection.hpp"
 
 namespace TuWeb {
     namespace Http {
@@ -21,22 +21,36 @@ namespace TuWeb {
             /**
              * @brief Запретить копирование парсера.
              */
-            Parser(Parser& obj) = delete;
+            Parser(const Parser& obj) = delete;
+            Parser& operator=(const Parser& obj) = delete;
 
             /**
-             * @brief Проверить, содержит ли буфер полный HTTP-запрос.
-             * @param str Буфер чтения; при успехе сужается до одного полного запроса.
-             * @return 1 если запрос готов, 0 если нужно дочитать данные, -1 если запрос некорректен.
+             * @brief Продолжить последовательный разбор HTTP-запроса.
+             * @param conn Соединение с входным буфером и состоянием запроса.
+             * @return 1, если запрос готов; 0, если нужны данные; -1 при ошибке.
              */
-            int check(std::string_view buf) const noexcept;
+            int parse(Core::Connection *conn) const noexcept;
+
             /**
-             * @brief Разобрать полный HTTP-запрос.
-             * @param buf Сырые байты входного HTTP-запроса.
-             * @return Request при успехе или текст ошибки при некорректном/неполном запросе.
+             * @brief Извлечь контекст полностью разобранного запроса.
+             * @param conn Соединение с состоянием запроса.
+             * @return Готовый контекст либо std::nullopt, если разбор ещё не завершён.
              */
-            std::variant<Request, std::string> parse(std::string_view buf) const noexcept;
-            std::string build(Http::Response resp) const noexcept;
-            std::string error(std::string&& err) const noexcept;
+            std::optional<Context> get_context(Core::Connection *conn) const noexcept;
+
+            /**
+             * @brief Сериализовать ответ контекста в выходной буфер соединения.
+             * @param conn Соединение для отправки ответа.
+             * @param ctx Обработанный HTTP-контекст.
+             */
+            void build(Core::Connection *conn, Context &ctx) const noexcept;
+
+            /**
+             * @brief Записать ответ 400 Bad Request в соединение.
+             * @param conn Соединение для отправки ответа.
+             * @param err Текст ошибки разбора.
+             */
+            void error(Core::Connection *conn, std::string &&err) const noexcept;
         };
     }
 }

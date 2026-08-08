@@ -99,7 +99,7 @@ namespace TuWeb {
              * @brief Сериализовать ответ в HTTP-байты.
              * @return Сырые байты HTTP-ответа.
              */
-            Http::Response response() const;
+            Http::Response response() const noexcept;
 
             /**
              * @brief Проверить, была ли ошибка при разборе запроса.

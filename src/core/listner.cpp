@@ -1,0 +1,136 @@
+#include "core/listner.hpp"
+
+#include <arpa/inet.h>
+#include <cerrno>
+#include <cstring>
+#include <errno.h>
+#include <memory>
+#include <netinet/in.h>
+#include <sys/epoll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <vector>
+
+#include "utils/cli_logger.hpp"
+
+constexpr int MAX_EVENTS = 1024;
+
+namespace TuWeb {
+    namespace Core {
+
+        ////////////////////////////////////////////////////////////////////
+        // -------------------------- Listner --------------------------- //
+        ////////////////////////////////////////////////////////////////////
+
+        Listner::Listner(int port) noexcept :
+            _listen_fd(-1), _epoll_fd(-1), _events(MAX_EVENTS),
+            _logger(std::make_unique<Utils::CliTLogger>("Listner"))
+        {
+            _listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+            if (_listen_fd == -1) {
+                _logger->error("socket(): {}", std::strerror(errno));
+                return;
+            }
+
+            int opt = 1;
+            if (setsockopt(_listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) == -1) {
+                _logger->error("setsockopt(SO_REUSEADDR): {}", std::strerror(errno));
+                close(_listen_fd);
+                _listen_fd = -1;
+                return;
+            }
+
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_addr.s_addr = INADDR_ANY;
+            addr.sin_port = htons(port);
+
+            if (bind(_listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == -1) {
+                _logger->error("bind(): {}", std::strerror(errno));
+                close(_listen_fd);
+                _listen_fd = -1;
+                return;
+            }
+
+            if (listen(_listen_fd, SOMAXCONN) == -1) {
+                _logger->error("listen(): {}", std::strerror(errno));
+                close(_listen_fd);
+                _listen_fd = -1;
+                return;
+            }
+
+            _epoll_fd = epoll_create1(0);
+            if (_epoll_fd == -1) {
+                _logger->error("epoll_create1(): {}", std::strerror(errno));
+                close(_listen_fd);
+                _listen_fd = -1;
+                return;
+            }
+
+            epoll_event ev{};
+            ev.events = EPOLLIN;
+            ev.data.fd = _listen_fd;   // для слушающего сокета используем fd
+            if (epoll_ctl(_epoll_fd, EPOLL_CTL_ADD, _listen_fd, &ev) == -1) {
+                _logger->error("epoll_ctl(ADD, listen_fd): {}", std::strerror(errno));
+                close(_epoll_fd);
+                close(_listen_fd);
+                _epoll_fd = -1;
+                _listen_fd = -1;
+                return;
+            }
+        }
+
+        int Listner::wait() noexcept {
+            if (_listen_fd == -1 || _epoll_fd == -1) {
+                _logger->error("server is not initialized");
+                return -1;
+            }
+
+            int nfds = epoll_wait(_epoll_fd, _events.data(), _events.size(), -1);
+            if (nfds == -1) {
+                if (errno == EINTR) return 0;
+                _logger->error("epoll_wait(): {}", std::strerror(errno));
+                return -1;
+            }
+            for (int i = 0; i < nfds; ++i) {
+                // Для слушающего сокета мы положили fd, для клиентских — указатель
+                if (_events[i].data.fd != _listen_fd) {
+                    _logger->warn("Unknown socket event");
+                    continue;
+                }
+                // Принимаем все ожидающие соединения
+                while (true) {
+                    sockaddr_in client_addr{};
+                    socklen_t client_len = sizeof(client_addr);
+                    int client_fd = accept4(_listen_fd,
+                                            reinterpret_cast<sockaddr*>(&client_addr),
+                                            &client_len,
+                                            SOCK_NONBLOCK);
+                    if (client_fd == -1) {
+                        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EMFILE) break;
+                        _logger->error("accept4(): {}", std::strerror(errno));
+                        break;
+                    }
+                    _conns.push_back(client_fd);
+
+                    _logger->trace("Accepted connection (fd={})", client_fd);
+                }
+            }
+            return 1;
+        }
+
+        std::vector<int> Listner::get() noexcept {
+            std::vector<int> result;
+            result.swap(_conns);
+            return result;
+        }
+
+        Listner::~Listner() {
+            _logger->info("Listner shut down");
+            if (_listen_fd != -1) close(_listen_fd);
+            if (_epoll_fd != -1) close(_epoll_fd);
+        }
+    }
+}
+

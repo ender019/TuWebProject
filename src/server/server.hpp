@@ -2,8 +2,8 @@
 
 #include "core/logger.hpp"
 #include "core/threadpool.hpp"
-#include "core/consumer.hpp"
-#include "core/socket.hpp"
+#include "core/listner.hpp"
+#include "core/connection.hpp"
 #include "http/parser.hpp"
 #include "http/router.hpp"
 
@@ -22,11 +22,11 @@ namespace TuWeb {
             Core::ThreadPool::TPConfig thread_config;
         };
 
-        constexpr static SConfig DefaultSConfig {
-            .host = "0.0.0.0",
-            .port = 8080,
-            .log = Core::LogLevel::Info,
-            .thread_config = Core::ThreadPool::DefaultTPConfig
+        constexpr static SConfig DefaultSConfig{
+            "0.0.0.0",
+            8080,
+            Core::LogLevel::Info,
+            Core::ThreadPool::DefaultTPConfig
         };
 
     private:
@@ -36,17 +36,12 @@ namespace TuWeb {
         SConfig _config;
 
         std::unique_ptr<Core::ITLogger> _logger;
-        Core::Consumer _consumer;
-        Core::ThreadPool _tp;
+        Core::Listner _listner;
+        Core::WorkerPool _tp;
         Http::Router _router;
         Http::Parser _parser;
 
-        /**
-         * @brief Обработать полностью прочитанный HTTP-запрос.
-         * @param conn Контекст соединения.
-         * @param request_size Размер полного запроса в буфере чтения.
-         */
-        void process(Core::LinkSocket *conn);
+        int process(Core::Connection *conn) const noexcept;
 
     public:
         /**

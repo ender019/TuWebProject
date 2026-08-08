@@ -32,7 +32,13 @@ namespace {
                 ::close(sockets[1]);
                 throw std::runtime_error("fcntl failed");
             }
-            _connection = std::make_unique<TuWeb::Core::Connection>(sockets[1]);
+            _connection = std::make_unique<TuWeb::Core::Connection>(0);
+            if (_connection->open(sockets[1]) == -1) {
+                ::close(_peer);
+                _peer = -1;
+                ::close(sockets[1]);
+                throw std::runtime_error("connection open failed");
+            }
         }
 
         TestConnection(const TestConnection&) = delete;

@@ -1,11 +1,16 @@
 #include "core/threadpool.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <sys/eventfd.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include "core/event_loop.hpp"
@@ -107,8 +112,8 @@ namespace TuWeb {
         // ------------------------ WorkerPool --------------------------- //
         ////////////////////////////////////////////////////////////////////
 
-        WorkerPool::WorkerPool(std::function<int(Connection*)> _prc, WPConfig cfg) noexcept :
-            _config(cfg), _active(false),
+        WorkerPool::WorkerPool(std::function<int(Connection*)> _prc, ConnectionManager* cmgr, WPConfig cfg) noexcept :
+            _config(cfg), _wakeup_fd(-1), _active(false),
             _logger(std::make_unique<Utils::CliTLogger>("WorkerPool", cfg.log))
         {
             size_t cap = cfg.thread_amount;
@@ -118,7 +123,16 @@ namespace TuWeb {
             }
             _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
             _logger->trace("Result threads amount is {}", _config.thread_amount);
-            for (size_t i = 0; i < _config.thread_amount; ++i) _loops.push_back(std::make_unique<EventLoop>(_prc));
+
+            _wakeup_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC | EFD_SEMAPHORE);
+            if (_wakeup_fd == -1) {
+                _logger->error("eventfd(): {}", std::strerror(errno));
+                return;
+            }
+
+            for (size_t i = 0; i < _config.thread_amount; ++i) {
+                _loops.push_back(std::make_unique<EventLoop>(_prc, cmgr));
+            }
         }
 
         size_t WorkerPool::size() const noexcept {
@@ -127,13 +141,16 @@ namespace TuWeb {
 
         void WorkerPool::push(std::vector<int> idx) noexcept {
             if (idx.empty()) return;
-            std::vector<size_t> load(_config.thread_amount);
-            size_t el = 0;
+            int pc = idx.size() / _config.thread_amount + 1;
+            int po = idx.size() % _config.thread_amount;
+            auto begin = idx.begin();
+            // std::vector<size_t> load(_config.thread_amount);
             for (size_t i = 0; i < _config.thread_amount; ++i) {
-                load[i] = _loops[i]->active_connections();
-                if (load[el] > load[i]) el = i;
+                if (i == (size_t)po) pc--;
+                // load[i] = _loops[i]->active_connections();
+                _loops[i]->add(std::vector(begin, begin + pc));
+                begin += pc;
             }
-            _loops[el]->add(idx);
         }
 
         void WorkerPool::start() noexcept {
@@ -142,10 +159,31 @@ namespace TuWeb {
                 return;
             }
 
-            _active = true;
-            for (auto& loop : _loops) {
-                loop->reset();
+            if (_wakeup_fd == -1) {
+                _logger->error("WorkerPool wakeup descriptor is not initialized");
+                return;
             }
+
+            // После предыдущей остановки часть потоков могла выйти до чтения своего токена.
+            std::uint64_t value = 0;
+            while (true) {
+                const ssize_t bytes = ::read(_wakeup_fd, &value, sizeof(value));
+                if (bytes == sizeof(value)) continue;
+                if (bytes == -1 && errno == EINTR) continue;
+                if (bytes == -1 && errno == EAGAIN) break;
+
+                _logger->error("read(wakeup_fd): {}", std::strerror(errno));
+                return;
+            }
+
+            for (size_t i = 0; i < _config.thread_amount; ++i) {
+                if (_loops[i]->reset(_wakeup_fd) == -1) {
+                    _logger->error("Error prepare EventLoop {}", i);
+                    return;
+                }
+            }
+
+            _active = true;
             for (size_t i = 0; i < _config.thread_amount; ++i) {
                 _threads.emplace_back(&EventLoop::run, _loops[i].get());
             }
@@ -159,11 +197,23 @@ namespace TuWeb {
                     return;
                 }
                 _active = false;
+
+                for (auto& loop : _loops) {
+                    loop->request_stop();
+                }
             }
 
-            // Каждый eventfd будит соответствующий поток, заблокированный в epoll_wait.
-            for (auto& loop : _loops) {
-                loop->stop();
+            // Семафорный eventfd выдаёт каждому заблокированному EventLoop ровно один токен.
+            if (!_threads.empty() && _wakeup_fd != -1) {
+                const std::uint64_t wakeup_count = _threads.size();
+                ssize_t bytes = 0;
+                do {
+                    bytes = ::write(_wakeup_fd, &wakeup_count, sizeof(wakeup_count));
+                } while (bytes == -1 && errno == EINTR);
+
+                if (bytes == -1 && errno != EAGAIN) {
+                    _logger->error("write(wakeup_fd): {}", std::strerror(errno));
+                }
             }
 
             for (auto &el: _threads) {
@@ -176,6 +226,7 @@ namespace TuWeb {
 
         WorkerPool::~WorkerPool() noexcept {
             stop();
+            if (_wakeup_fd != -1) close(_wakeup_fd);
         }
     }
 }

@@ -108,5 +108,8 @@ namespace TuWeb {
                 << '\n';
         }
 
+        bool CliTLogger::enabled(Core::LogLevel level) const noexcept {
+            return _level <= level;
+        }
     }
 }

@@ -1,5 +1,6 @@
 SET(HEADERS 
     core/listner.hpp
+    core/conn_manager.hpp
     core/connection.hpp
     core/event_loop.hpp
     core/threadpool.hpp
@@ -15,6 +16,7 @@ SET(HEADERS
 
 SET(SOURCES 
     core/listner.cpp
+    core/conn_manager.cpp
     core/connection.cpp
     core/event_loop.cpp
     core/threadpool.cpp

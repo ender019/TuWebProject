@@ -7,6 +7,9 @@
 
 namespace TuWeb {
     namespace Utils {
+        /**
+         * @brief Консольный логер готовых сообщений.
+         */
         class CliLogger: public Core::ILogger
         {
         private:
@@ -29,6 +32,9 @@ namespace TuWeb {
             ~CliLogger() noexcept  override = default;
         };
 
+        /**
+         * @brief Консольный логер с форматированием сообщений.
+         */
         class CliTLogger: public Core::ITLogger
         {
         private:
@@ -40,9 +46,22 @@ namespace TuWeb {
         protected:
             void log(Core::LogLevel lvl, std::string_view msg) noexcept override;
 
+            /**
+             * @brief Проверить, будет ли записано сообщение указанного уровня.
+             * @param level Проверяемый уровень.
+             * @return true, если уровень не ниже настроенного порога.
+             */
+            bool enabled(Core::LogLevel level) const noexcept override;
+
         public:
+            /**
+             * @brief Создать консольный логер.
+             * @param name Имя источника сообщений.
+             * @param level Минимальный записываемый уровень.
+             */
             CliTLogger(std::string name, Core::LogLevel level = Core::LogLevel::Info) noexcept;
 
+            /** @brief Уничтожить логер. */
             ~CliTLogger() noexcept  override = default;
         };
     }

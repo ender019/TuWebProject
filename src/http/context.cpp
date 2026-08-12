@@ -30,12 +30,12 @@ namespace TuWeb {
         
         Context::Context(Request&& req) noexcept :
             _method(req.method),
-            _path(req.path),
-            _version(req.version),
-            _queries(req.queries),
-            _params(req.params),
-            _headers(req.headers),
-            _payload(req.body)
+            _path(std::move(req.path)),
+            _version(std::move(req.version)),
+            _queries(std::move(req.queries)),
+            _params(std::move(req.params)),
+            _headers(std::move(req.headers)),
+            _payload(std::move(req.body))
         {}
 
         Method Context::get_method() const noexcept {
@@ -96,16 +96,16 @@ namespace TuWeb {
             _body = std::move(body);
         }
 
-        Http::Response Context::response() const {
+        Http::Response Context::response() const noexcept {
             const auto status = _error ? StatusCode::BadRequest : _status_code;
 
             return Http::Response{
-                .status  = status,
-                .version = (_version == "HTTP/1.0" || _version == "HTTP/1.1")
-                             ? _version
-                             : "HTTP/1.1",
-                .headers = _response_headers,
-                .body    = _error ? *_error : _body,
+                status,
+                (_version == "HTTP/1.0" || _version == "HTTP/1.1")
+                    ? _version
+                    : "HTTP/1.1",
+                _response_headers,
+                _error ? *_error : _body
             };
         }
 

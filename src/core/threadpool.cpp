@@ -5,9 +5,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <iostream>
 #include <thread>
+#include <vector>
 
+#include "core/event_loop.hpp"
 #include "utils/cli_logger.hpp"
 
 namespace TuWeb {
@@ -98,6 +99,82 @@ namespace TuWeb {
         }
 
         ThreadPool::~ThreadPool() noexcept {
+            stop();
+        }
+
+
+        ////////////////////////////////////////////////////////////////////
+        // ------------------------ WorkerPool --------------------------- //
+        ////////////////////////////////////////////////////////////////////
+
+        WorkerPool::WorkerPool(std::function<int(Connection*)> _prc, WPConfig cfg) noexcept :
+            _config(cfg), _active(false),
+            _logger(std::make_unique<Utils::CliTLogger>("WorkerPool", cfg.log))
+        {
+            size_t cap = cfg.thread_amount;
+            size_t mx = std::thread::hardware_concurrency();
+            if (cap == 0) {
+                cap = mx;
+            }
+            _config.thread_amount = std::min(cap, std::max<size_t>(mx, 1));
+            _logger->trace("Result threads amount is {}", _config.thread_amount);
+            for (size_t i = 0; i < _config.thread_amount; ++i) _loops.push_back(std::make_unique<EventLoop>(_prc));
+        }
+
+        size_t WorkerPool::size() const noexcept {
+            return _config.thread_amount;
+        }
+
+        void WorkerPool::push(std::vector<int> idx) noexcept {
+            if (idx.empty()) return;
+            std::vector<size_t> load(_config.thread_amount);
+            size_t el = 0;
+            for (size_t i = 0; i < _config.thread_amount; ++i) {
+                load[i] = _loops[i]->active_connections();
+                if (load[el] > load[i]) el = i;
+            }
+            _loops[el]->add(idx);
+        }
+
+        void WorkerPool::start() noexcept {
+            std::lock_guard lock(_mtx);
+            if (_active) {
+                return;
+            }
+
+            _active = true;
+            for (auto& loop : _loops) {
+                loop->reset();
+            }
+            for (size_t i = 0; i < _config.thread_amount; ++i) {
+                _threads.emplace_back(&EventLoop::run, _loops[i].get());
+            }
+            _logger->debug("Pool started with {} threads", _config.thread_amount);
+        }
+
+        void WorkerPool::stop() noexcept {
+            {
+                std::lock_guard lock(_mtx);
+                if (!_active && _threads.empty()) {
+                    return;
+                }
+                _active = false;
+            }
+
+            // Каждый eventfd будит соответствующий поток, заблокированный в epoll_wait.
+            for (auto& loop : _loops) {
+                loop->stop();
+            }
+
+            for (auto &el: _threads) {
+                if (el.joinable()) { el.join(); }
+            }
+
+            _threads.clear();
+            _logger->debug("Pool stoped");
+        }
+
+        WorkerPool::~WorkerPool() noexcept {
             stop();
         }
     }

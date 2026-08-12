@@ -98,7 +98,7 @@ namespace TuWeb {
                 node = &it->second;
             }
 
-            node->handle[method] = HandleBlock{func, {}};
+            node->handle[method] = func;
         }
 
         RouterGroup Router::group(std::string base_path) {
@@ -165,11 +165,7 @@ namespace TuWeb {
             }
 
             try {
-                auto func = handler->second.handler;
-                for (auto mv : handler->second.middlewares) {
-                    func = mv(func);
-                }
-                func(context);
+                handler->second(context);
             } catch (const std::exception& e) {
                 set_error_response(
                     context,
@@ -227,7 +223,10 @@ namespace TuWeb {
                 node = &it->second;
             }
 
-            node->handle[method] = Router::HandleBlock{ func, _middlewares };
+            for (auto mv : _middlewares) {
+                func = mv(func);
+            }
+            node->handle[method] = func;
         }
 
         void RouterGroup::add_middleware(Middleware mv) noexcept {

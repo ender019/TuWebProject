@@ -22,10 +22,16 @@ add_executable(request_body
 
 target_link_libraries(request_body PRIVATE tuweb)
 
+add_executable(endpoints
+    endpoints.cpp
+)
+
+target_link_libraries(endpoints PRIVATE tuweb)
+
 if(ENABLE_ASAN)
     target_link_libraries(middleware PRIVATE sanitizers)
     target_link_libraries(routing PRIVATE sanitizers)
     target_link_libraries(route_group PRIVATE sanitizers)
     target_link_libraries(request_body PRIVATE sanitizers)
+    target_link_libraries(endpoints PRIVATE sanitizers)
 endif()
-

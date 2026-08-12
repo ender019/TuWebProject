@@ -1,28 +1,17 @@
 #include "http/parser.hpp"
 
-#include <algorithm>
+#include <any>
 #include <cctype>
 #include <limits>
 #include <sstream>
+#include <string_view>
+#include <utility>
+
+// TODO: do full headers parser
 
 namespace TuWeb {
     namespace Http {
         namespace {
-            std::string trim(std::string_view value) {
-                auto begin = value.begin();
-                auto end = value.end();
-
-                while (begin != end && std::isspace(static_cast<unsigned char>(*begin))) {
-                    ++begin;
-                }
-
-                while (begin != end && std::isspace(static_cast<unsigned char>(*(end - 1)))) {
-                    --end;
-                }
-
-                return std::string(begin, end);
-            }
-
             std::string_view trim_view(std::string_view value) {
                 while (!value.empty() &&
                        std::isspace(static_cast<unsigned char>(value.front()))) {
@@ -37,15 +26,16 @@ namespace TuWeb {
                 return value;
             }
 
-            bool same_header_name(std::string_view left, std::string_view right) {
-                if (left.size() != right.size()) {
-                    return false;
+            std::string normalize_header(std::string_view header) {
+                header = trim_view(header);
+                std::string result;
+                result.reserve(header.size());
+
+                for (const unsigned char ch : header) {
+                    result.push_back(static_cast<char>(std::tolower(ch)));
                 }
 
-                return std::equal(left.begin(), left.end(), right.begin(), [](char a, char b) {
-                    return std::tolower(static_cast<unsigned char>(a)) ==
-                           std::tolower(static_cast<unsigned char>(b));
-                });
+                return result;
             }
 
             Method method_from_string(std::string_view method) {
@@ -107,48 +97,6 @@ namespace TuWeb {
                 return true;
             }
 
-            bool parse_content_length(std::string_view headers, std::size_t& body_size) {
-                body_size = 0;
-
-                while (!headers.empty()) {
-                    const std::size_t line_end = headers.find('\n');
-                    std::string_view line = headers.substr(
-                        0,
-                        line_end == std::string_view::npos ? headers.size() : line_end
-                    );
-
-                    if (!line.empty() && line.back() == '\r') {
-                        line.remove_suffix(1);
-                    }
-
-                    const std::size_t colon = line.find(':');
-                    if (colon != std::string_view::npos &&
-                        same_header_name(trim_view(line.substr(0, colon)), "Content-Length")) {
-                        return parse_size(trim_view(line.substr(colon + 1)), body_size);
-                    }
-
-                    if (line_end == std::string_view::npos) {
-                        break;
-                    }
-                    headers.remove_prefix(line_end + 1);
-                }
-
-                return true;
-            }
-
-            void remove_trailing_cr(std::string& line) {
-                if (!line.empty() && line.back() == '\r') {
-                    line.pop_back();
-                }
-            }
-
-            bool has_header(const std::unordered_map<std::string, std::string>& headers,
-                            std::string_view key) {
-                return std::any_of(headers.begin(), headers.end(), [key](const auto& header) {
-                    return same_header_name(header.first, key);
-                });
-            }
-
             std::string_view reason_phrase(StatusCode code) {
                 switch (code) {
                     case StatusCode::OK:
@@ -187,147 +135,179 @@ namespace TuWeb {
         // -------------------------- Parser ----------------------------- //
         /////////////////////////////////////////////////////////////////////
 
-        int Parser::check(std::string_view buf) const noexcept {
-            std::size_t header_end = buf.find("\r\n\r\n");
-            std::size_t separator_size = 4;
-
-            if (header_end == std::string_view::npos) {
-                header_end = buf.find("\n\n");
-                separator_size = 2;
-            }
-
-            if (header_end == std::string_view::npos) {
-                return 0;
-            }
-
-            const std::string_view headers = buf.substr(0, header_end);
-            const std::size_t request_line_end = headers.find('\n');
-            std::string_view request_line = headers.substr(
-                0,
-                request_line_end == std::string_view::npos ? headers.size() : request_line_end
-            );
-            if (!request_line.empty() && request_line.back() == '\r') {
-                request_line.remove_suffix(1);
-            }
-
-            // Валидируем минимальную request-line до парсинга, чтобы синтаксические ошибки стали 400.
-            std::size_t first_space = request_line.find(' ');
-            if (first_space == std::string_view::npos || first_space == 0) {
+        int Parser::parse(Core::Connection *conn) const noexcept {
+            if (conn == nullptr) {
                 return -1;
             }
 
-            while (first_space < request_line.size() && request_line[first_space] == ' ') {
-                ++first_space;
+            Request* request = std::any_cast<Request>(&conn->get_context());
+            if (request == nullptr) {
+                conn->update_context(Request{});
+                request = std::any_cast<Request>(&conn->get_context());
             }
 
-            const std::size_t second_space = request_line.find(' ', first_space);
-            if (second_space == std::string_view::npos || second_space == first_space) {
-                return -1;
+            const std::string ibuf = conn->get_input();
+            std::string_view input(ibuf);
+
+            switch (request->pstatus) {
+            case ParseStatus::Method: {
+                const std::size_t delimiter = input.find(' ');
+                if (delimiter == std::string::npos) {
+                    return input.find('\n') == std::string::npos ? 0 : -1;
+                }
+                if (delimiter == 0 || input.substr(0, delimiter).find_first_of("\r\n\t") !=
+                                          std::string::npos) {
+                    return -1;
+                }
+
+                request->method = method_from_string(input.substr(0, delimiter));
+                conn->consume_input(delimiter + 1);
+                input.remove_prefix(delimiter + 1);
+                request->pstatus = ParseStatus::Path;
+                [[fallthrough]];
             }
 
-            std::size_t version_begin = second_space;
-            while (version_begin < request_line.size() && request_line[version_begin] == ' ') {
-                ++version_begin;
-            }
-            if (version_begin == request_line.size()) {
-                return -1;
+            case ParseStatus::Path: {
+                const std::size_t delimiter = input.find(' ');
+                if (delimiter == std::string::npos) {
+                    return input.find('\n') == std::string::npos ? 0 : -1;
+                }
+                if (delimiter == 0 || input.substr(0, delimiter).find_first_of("\r\n\t") !=
+                                          std::string::npos) {
+                    return -1;
+                }
+
+                std::string_view target = input.substr(0, delimiter);
+                const std::size_t query_begin = target.find('?');
+                request->path = std::string(target.substr(0, query_begin));
+                if (request->path.empty()) {
+                    return -1;
+                }
+                if (query_begin != std::string_view::npos) {
+                    parse_query_string(target.substr(query_begin + 1), request->queries);
+                }
+
+                conn->consume_input(delimiter + 1);
+                input.remove_prefix(delimiter + 1);
+                request->pstatus = ParseStatus::Version;
+                [[fallthrough]];
             }
 
-            std::size_t body_size = 0;
-            if (!parse_content_length(headers, body_size)) {
-                return -1;
+            case ParseStatus::Version: {
+                const std::size_t line_end = input.find('\n');
+                if (line_end == std::string::npos) {
+                    return 0;
+                }
+
+                std::string_view version = input.substr(0, line_end);
+                if (!version.empty() && version.back() == '\r') {
+                    version.remove_suffix(1);
+                }
+                if (version != "HTTP/1.0" && version != "HTTP/1.1") {
+                    return -1;
+                }
+
+                request->version = std::string(version);
+                conn->consume_input(line_end + 1);
+                input.remove_prefix(line_end + 1);
+                request->pstatus = ParseStatus::Headers;
+                [[fallthrough]];
             }
 
-            const std::size_t header_size = header_end + separator_size;
-            if (body_size > std::numeric_limits<std::size_t>::max() - header_size) {
-                return -1;
+            case ParseStatus::Headers: {
+                std::size_t line_end = input.find('\n');
+                while (line_end != std::string::npos) {
+                    std::string_view line = input.substr(0, line_end);
+                    if (!line.empty() && line.back() == '\r') {
+                        line.remove_suffix(1);
+                    }
+
+                    if (line.empty()) {
+                        std::size_t body_size = 0;
+                        auto it = request->headers.find("content-length");
+                        if (it != request->headers.end() && !parse_size(it->second, body_size)) {
+                            return -1;
+                        }
+
+                        conn->consume_input(line_end + 1);
+                        input.remove_prefix(line_end + 1);
+                        request->pstatus = body_size == 0
+                            ? ParseStatus::Ready
+                            : ParseStatus::Body;
+                        break;
+                    }
+
+                    const std::size_t colon = line.find(':');
+                    if (colon == std::string_view::npos) {
+                        return -1;
+                    }
+
+                    const std::string name(normalize_header(line.substr(0, colon)));
+                    if (name.empty() || name.find_first_of(" \t\r\n") != std::string::npos) {
+                        return -1;
+                    }
+
+                    // Заголовок сохраняется только после полной проверки строки.
+                    request->headers[name] = std::string(trim_view(line.substr(colon + 1)));
+                    conn->consume_input(line_end + 1);
+                    input.remove_prefix(line_end + 1);
+                    line_end = input.find('\n');
+                }
+
+                if (request->pstatus == ParseStatus::Headers) {
+                    return 0;
+                }
+
+                auto it = request->headers.find("connection");
+                conn->set_keep_alive(it == request->headers.end() || it->second != "close");
+
+                if (request->pstatus == ParseStatus::Ready) {
+                    return 1;
+                }
+                [[fallthrough]];
             }
 
-            const std::size_t request_size = header_size + body_size;
-            if (buf.size() < request_size) {
-                return 0;
+            case ParseStatus::Body: {
+                std::size_t body_size = 0;
+                auto it = request->headers.find("content-length");
+                if (it != request->headers.end() && !parse_size(it->second, body_size)) {
+                    return -1;
+                }
+                if (input.size() < body_size) {
+                    return 0;
+                }
+
+                // Берём ровно Content-Length байтов, оставляя следующий запрос в буфере.
+                request->body.assign(input.data(), body_size);
+                conn->consume_input(body_size);
+                request->pstatus = ParseStatus::Ready;
+                [[fallthrough]];
             }
 
-            // Обрезаем view до одного HTTP-запроса, чтобы следующий запрос в буфере не попал в body.
-            buf = buf.substr(0, request_size);
+            case ParseStatus::Ready:
+                return 1;
+            }
+
             return 1;
         }
 
-        std::variant<Request, std::string> Parser::parse(std::string_view buf) const noexcept {
-            const int request_state = check(buf);
-            if (request_state == 0) {
-                return "HTTP request is incomplete";
-            }
-            if (request_state == -1) {
-                return "invalid HTTP request";
+        std::optional<Context> Parser::get_context(Core::Connection *conn) const noexcept {
+            if (conn == nullptr) {
+                return std::nullopt;
             }
 
-            std::size_t header_end = buf.find("\r\n\r\n");
-            std::size_t separator_size = 4;
-            if (header_end == std::string_view::npos) {
-                header_end = buf.find("\n\n");
-                separator_size = 2;
+            Request* request = std::any_cast<Request>(&conn->get_context());
+            if (request == nullptr || request->pstatus != ParseStatus::Ready) {
+                return std::nullopt;
             }
 
-            if (header_end == std::string_view::npos) {
-                return "HTTP request does not contain header terminator";
-            }
-
-            Request req;
-
-            const std::string headers(buf.data(), header_end);
-            std::size_t body_size = 0;
-            if (!parse_content_length(std::string_view(headers), body_size)) {
-                return "invalid HTTP request";
-            }
-            // Payload берётся строго по Content-Length, чтобы следующие запросы в буфере не попали в тело.
-            req.body = buf.substr(header_end + separator_size, body_size);
-
-            std::istringstream stream(headers);
-            std::string line;
-            if (!std::getline(stream, line)) {
-                return "HTTP request is empty";
-            }
-            remove_trailing_cr(line);
-
-            std::string method;
-            std::string target;
-            std::istringstream request_line(line);
-            request_line >> method >> target >> req.version;
-            if (method.empty() || target.empty() || req.version.empty()) {
-                return "invalid HTTP request line";
-            }
-
-            req.method = method_from_string(method);
-
-            const std::size_t query_begin = target.find('?');
-            if (query_begin == std::string::npos) {
-                req.path = target;
-            } else {
-                req.path = target.substr(0, query_begin);
-                parse_query_string(std::string_view(target).substr(query_begin + 1), req.queries);
-            }
-
-            while (std::getline(stream, line)) {
-                remove_trailing_cr(line);
-                if (line.empty()) {
-                    continue;
-                }
-
-                const std::size_t colon = line.find(':');
-                if (colon == std::string::npos) {
-                    continue;
-                }
-
-                req.headers[trim(std::string_view(line).substr(0, colon))] =
-                    trim(std::string_view(line).substr(colon + 1));
-            }
-
-            return req;
+            Context context(std::move(*request));
+            request->pstatus = ParseStatus::Method;
+            return context;
         }
 
-        std::string Parser::build(Http::Response resp) const noexcept {
-
+        void Parser::build(Core::Connection *conn, Context &ctx) const noexcept {
+            auto resp = ctx.response();
             std::ostringstream stream;
             stream << resp.version << ' '
                    << static_cast<int>(resp.status) << ' '
@@ -335,28 +315,38 @@ namespace TuWeb {
 
             // Content-Length считается при сериализации, чтобы он всегда совпадал с телом.
             for (const auto& header : resp.headers) {
-                if (same_header_name(header.first, "Content-Length")) {
-                    continue;
-                }
-                stream << header.first << ": " << header.second << "\r\n";
+                auto name = normalize_header(header.first);
+                if (name == "content-length" || name == "connection") { continue; }
+                stream << name << ": " << header.second << "\r\n";
             }
 
-            if (!has_header(resp.headers, "Connection")) {
-                stream << "Connection: close\r\n";
-            }
+            stream << "connection: " << (conn->keep_alive() ? "keep-alive" : "close") << "\r\n";
 
-            stream << "Content-Length: " << resp.body.size() << "\r\n";
+            stream << "content-length: " << resp.body.size() << "\r\n";
             stream << "\r\n" << resp.body;
-            return stream.str();
+            conn->set_output(stream.str());
         }
 
-        std::string Parser::error(std::string&& err) const noexcept {
-            return  "HTTP/1.1 400 Bad Request\r\n"
+        void Parser::error(Core::Connection *conn, std::string &&err) const noexcept {
+            if (err.empty()) {
+                conn->set_output(
+                        "HTTP/1.1 500 Internal Server Error\r\n"
+                        "Content-Type: text/plain\r\n"
+                        "Content-Length: 26\r\n"
+                        "Connection: close\r\n"
+                        "\r\n"
+                        "Server error while parsing"
+                );
+                return;
+            }
+            conn->set_output(
+                    "HTTP/1.1 400 Bad Request\r\n"
                     "Content-Type: text/plain\r\n"
                     "Content-Length: " + std::to_string(err.size()) + "\r\n"
                     "Connection: close\r\n"
                     "\r\n" +
-                    err;
+                    err
+            );
         }
     }
 }
